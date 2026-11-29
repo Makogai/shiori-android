@@ -9,8 +9,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.platform.LocalContext
 import eu.kanade.presentation.components.LocalAppBarLeading
+import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import mihon.app.di.appGraph
+import mihon.feature.media.discover.onboarding.MediaOnboardingSheet
 import tachiyomi.presentation.core.util.collectAsState
 
 private val chip: @Composable () -> Unit = { MediaModeChip() }
@@ -43,4 +45,16 @@ fun MediaTabHost(
             }
         }
     }
+    if (mode.isMedia) FirstVisitOnboarding(mode)
+}
+
+/** The media onboarding sheet on the first visit to a media mode, once What's new (if any) is out of the way. */
+@Composable
+private fun FirstVisitOnboarding(mode: MediaMode) {
+    val graph = LocalContext.current.appGraph
+    val onboarded by graph.discoverPreferences.onboarded.collectAsState()
+    val seenVersion by graph.basePreferences.whatsNewSeenVersion.collectAsState()
+    val firstRunDone by graph.basePreferences.shownOnboardingFlow.collectAsState()
+    if (onboarded || !firstRunDone || seenVersion < BuildConfig.VERSION_CODE) return
+    MediaOnboardingSheet(mode, onFinish = { graph.discoverPreferences.onboarded.set(true) })
 }

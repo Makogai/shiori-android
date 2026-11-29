@@ -100,7 +100,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.presentation.core.theme.card
 
-/** A media entry from a source: backdrop, actions, description, seasons, sub/dub and episodes. */
+/** A media entry from a source: the show page (see docs/media-show-page.md). */
 class MediaDetailScreen(
     private val sourceId: Long,
     private val url: String,
@@ -113,7 +113,6 @@ class MediaDetailScreen(
         val navigator = LocalNavigator.currentOrThrow
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
-        val haptic = LocalHapticFeedback.current
         val viewModel = assistedMetroViewModel<MediaDetailViewModel, MediaDetailViewModel.Factory> {
             create(sourceId, url)
         }
@@ -122,6 +121,10 @@ class MediaDetailScreen(
         var pickerFor by remember { mutableStateOf<EpisodeRow?>(null) }
         var pendingChallenge by rememberSaveable { mutableStateOf<String?>(null) }
         var trackingSheet by remember { mutableStateOf(false) }
+        var displaySheet by remember { mutableStateOf(false) }
+        var searchOpen by rememberSaveable { mutableStateOf(false) }
+        var resolving by remember { mutableStateOf<Long?>(null) }
+        var selectedTab by rememberSaveable { mutableStateOf(ShowTab.EPISODES.name) }
         var promptFor by remember { mutableStateOf<Pair<List<AnimeTrackerApi>, () -> Unit>?>(null) }
         val openTrackingSettings = { navigator.push(SettingsScreen(SettingsScreen.Destination.Tracking)) }
 
@@ -203,6 +206,7 @@ class MediaDetailScreen(
             }
         }
 
+        val downloadsSoon = stringResource(MR.strings.media_downloads_soon)
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             when {
                 state.detail == null && state.loading && state.media == null -> LoadingScreen()
@@ -211,15 +215,12 @@ class MediaDetailScreen(
                 ) {
                     MediaErrorState(state.error!!, viewModel.host, viewModel::load)
                 }
-                else -> DetailContent(
+                else -> ShowPage(
                     state = state,
                     fallbackTitle = title,
                     fallbackCover = cover,
-                    onToggleFavorite = {
-                        val feedback = if (state.favorite) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn
-                        haptic.performHapticFeedback(feedback)
-                        viewModel.toggleFavorite()
-                    },
+                    onBack = navigator::pop,
+                    onToggleFavorite = viewModel::toggleFavorite,
                     onShare = {
                         val intent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
@@ -227,23 +228,59 @@ class MediaDetailScreen(
                         }
                         context.startActivity(Intent.createChooser(intent, null))
                     },
-                    onCategory = viewModel::setCategory,
-                    onSeason = viewModel::selectSeason,
-                    onPlay = { play(it, null) },
-                    onPicker = { pickerFor = it },
-                    onWatched = viewModel::setWatched,
-                    onPrevious = viewModel::markPreviousWatched,
+                    onOpenWeb = {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, viewModel.shareUrl().toUri())) }
+                    },
+                    onRefresh = viewModel::load,
+                    onMarkAll = viewModel::markAllWatched,
                     onOpenTracking = { trackingSheet = true },
                     onTrack = viewModel::track,
+                    onOpenRelation = { relation ->
+                        scope.launch {
+                            resolving = relation.anilistId
+                            val match = runCatching { viewModel.findRelation(relation) }.getOrNull()
+                            resolving = null
+                            navigator.push(
+                                if (match != null) {
+                                    MediaDetailScreen(
+                                        match.sourceId,
+                                        match.item.url,
+                                        match.item.title,
+                                        match.item.cover,
+                                    )
+                                } else {
+                                    AniListInfoScreen(relation.anilistId, relation.title, relation.cover)
+                                },
+                            )
+                        }
+                    },
+                    resolving = resolving,
+                    episodeActions = EpisodesTabActions(
+                        onSeason = viewModel::selectSeason,
+                        onDub = { viewModel.setCategory(if (it) "dub" else "sub") },
+                        onQuery = viewModel::setQuery,
+                        onToggleSearch = {
+                            searchOpen = !searchOpen
+                            if (!searchOpen) viewModel.setQuery("")
+                        },
+                        onOptions = { displaySheet = true },
+                        onPlay = { play(it, null) },
+                        onPicker = { pickerFor = it },
+                        onWatched = viewModel::setWatched,
+                        onPrevious = viewModel::markPreviousWatched,
+                        onDownload = { scope.launch { snackbar.showSnackbar(downloadsSoon) } },
+                    ),
+                    searchOpen = searchOpen,
+                    selectedTab = selectedTab,
+                    onSelectTab = { selectedTab = it.name },
                 )
             }
-            AppBar(
-                title = null,
-                backgroundColor = Color.Transparent,
-                navigateUp = navigator::pop,
-            )
+            if (state.detail == null) {
+                AppBar(title = null, backgroundColor = Color.Transparent, navigateUp = navigator::pop)
+            }
             val resume = state.resume
-            if (resume != null && state.detail != null) {
+            // Only over the episodes (or a movie's page), so it never covers cast or details.
+            if (resume != null && state.detail != null && (state.isMovie || selectedTab == ShowTab.EPISODES.name)) {
                 PlayCapsule(
                     label = when {
                         state.isMovie -> stringResource(MR.strings.media_play)
@@ -264,6 +301,15 @@ class MediaDetailScreen(
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 80.dp))
         }
 
+        if (displaySheet) {
+            EpisodeDisplaySheet(
+                display = state.display,
+                isOwn = state.displayIsOwn,
+                onChange = viewModel::setDisplay,
+                onUseForAll = viewModel::useDisplayAsDefault,
+                onDismissRequest = { displaySheet = false },
+            )
+        }
         if (trackingSheet && state.tracks.isNotEmpty()) {
             TrackingSheet(
                 rows = state.tracks,
@@ -322,244 +368,6 @@ class MediaDetailScreen(
                 },
             )
         }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun DetailContent(
-    state: MediaDetailViewModel.State,
-    fallbackTitle: String?,
-    fallbackCover: String?,
-    onToggleFavorite: () -> Unit,
-    onShare: () -> Unit,
-    onCategory: (String) -> Unit,
-    onSeason: (Double) -> Unit,
-    onPlay: (EpisodeRow) -> Unit,
-    onPicker: (EpisodeRow) -> Unit,
-    onWatched: (EpisodeRow, Boolean) -> Unit,
-    onPrevious: (EpisodeRow) -> Unit,
-    onOpenTracking: () -> Unit,
-    onTrack: () -> Unit,
-) {
-    val detail = state.detail
-    val title = detail?.item?.title?.ifBlank { null } ?: state.media?.title ?: fallbackTitle.orEmpty()
-    val cover = detail?.item?.cover ?: state.media?.thumbnailUrl ?: fallbackCover
-    val backdrop = state.media?.backgroundUrl ?: cover
-    LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
-        item(key = "header") {
-            Box {
-                AsyncImage(
-                    model = backdrop,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxWidth().height(260.dp),
-                )
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(260.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                0f to Color.Black.copy(alpha = 0.35f),
-                                0.45f to Color.Transparent,
-                                1f to MaterialTheme.colorScheme.background,
-                            ),
-                        ),
-                )
-                Row(
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 170.dp),
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    MangaCover.Book(
-                        data = cover,
-                        contentDescription = title,
-                        modifier = Modifier
-                            .width(110.dp)
-                            .shadow(8.dp, RoundedCornerShape(8.dp)),
-                    )
-                    Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                        Text(
-                            title,
-                            style = MaterialTheme.typography.titleLarge,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        val meta = listOfNotNull(
-                            detail?.item?.year?.toString(),
-                            detail?.item?.type,
-                            detail?.status,
-                            detail?.studios?.firstOrNull(),
-                        ).joinToString(" · ")
-                        if (meta.isNotBlank()) {
-                            Text(
-                                meta,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        state.sourceName?.let {
-                            Text(
-                                stringResource(MR.strings.media_source_line, it),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        item(key = "actions") {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                val favorite = state.favorite
-                val colors = MaterialTheme.colorScheme
-                ActionButton(
-                    label = stringResource(
-                        if (favorite) MR.strings.media_in_library else MR.strings.add_to_library,
-                    ),
-                    icon = if (favorite) BookmarkFilled else BookmarkOutline,
-                    tint = if (favorite) colors.primary else colors.onSurface,
-                    onClick = onToggleFavorite,
-                    modifier = Modifier.weight(1f),
-                )
-                ActionButton(
-                    label = stringResource(MR.strings.action_share),
-                    icon = MaterialSymbols.Rounded.Share,
-                    onClick = onShare,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-        if (state.tracks.isNotEmpty() || state.unlinked.isNotEmpty()) {
-            item(key = "tracking") {
-                TrackingChips(
-                    rows = state.tracks,
-                    showAdd = state.unlinked.isNotEmpty(),
-                    onOpen = onOpenTracking,
-                    onAdd = onTrack,
-                )
-            }
-        }
-        if (state.dubAvailable) {
-            item(key = "category") {
-                SegmentedPicker(
-                    options = listOf(stringResource(MR.strings.media_sub), stringResource(MR.strings.media_dub)),
-                    selectedIndex = if (state.category == "dub") 1 else 0,
-                    onSelect = { onCategory(if (it == 1) "dub" else "sub") },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                )
-            }
-        }
-        detail?.description?.takeIf { it.isNotBlank() }?.let { description ->
-            item(key = "description") { ExpandableText(description) }
-        }
-        val genres = detail?.genres.orEmpty().ifEmpty { detail?.item?.genres.orEmpty() }
-        if (genres.isNotEmpty()) {
-            item(key = "genres") {
-                FlowRow(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    genres.forEach { MediaChips(listOf(it)) }
-                }
-            }
-        }
-        if (state.seasons.size > 1) {
-            item(key = "seasons") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(state.seasons) { season ->
-                        val selected = season == state.season
-                        val colors = MaterialTheme.colorScheme
-                        Text(
-                            text = stringResource(MR.strings.media_season, formatNumber(season)),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) colors.onPrimary else colors.onSurface,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(if (selected) colors.primary else colors.surfaceContainerHighest)
-                                .clickable(role = Role.Tab) { onSeason(season) }
-                                .padding(horizontal = 14.dp, vertical = 7.dp),
-                        )
-                    }
-                }
-            }
-        }
-        item(key = "episodesHeader") {
-            Row(
-                Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = state.visibleEpisodes.size.let {
-                        pluralStringResource(MR.plurals.media_episode_count, it, it)
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                if (state.loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            }
-        }
-        items(state.visibleEpisodes, key = { "e" + it.url }) { row ->
-            EpisodeRowItem(
-                row = row,
-                fallbackStill = backdrop,
-                onClick = { onPlay(row) },
-                onPicker = { onPicker(row) },
-                onWatched = { onWatched(row, it) },
-                onPrevious = { onPrevious(row) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun ActionButton(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    tint: Color = MaterialTheme.colorScheme.onSurface,
-) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.card)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = tint, modifier = Modifier.padding(top = 2.dp))
-    }
-}
-
-private val BookmarkFilled get() = MaterialSymbols.RoundedFilled.Bookmark
-private val BookmarkOutline get() = MaterialSymbols.Rounded.BookmarkAdd
-
-@Composable
-private fun ExpandableText(text: String) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    val more = stringResource(if (expanded) MR.strings.media_show_less else MR.strings.media_show_more)
-    Column(
-        Modifier
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .animateContentSize()
-            .clickable { expanded = !expanded },
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = if (expanded) Int.MAX_VALUE else 4,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(more, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     }
 }
 

@@ -62,7 +62,7 @@ android {
     defaultConfig {
         applicationId = if (shioriSocial) "app.mihon.friends" else "app.shiori"
 
-        versionCode = 52
+        versionCode = 53
         versionName = "0.21.3"
 
         buildConfigField("boolean", "TELEMETRY_INCLUDED", "${Config.includeTelemetry}")

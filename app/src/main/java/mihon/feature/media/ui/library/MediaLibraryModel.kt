@@ -1,6 +1,7 @@
 package mihon.feature.media.ui.library
 
 import mihon.feature.media.tracking.TrackBadge
+import mihon.feature.media.ui.MediaLibrarySort
 import mihon.feature.media.ui.MediaMode
 import mihon.feature.media.ui.TvFilter
 import mihon.feature.media.ui.recents.MediaUpdates
@@ -106,9 +107,11 @@ object MediaLibraryGrouping {
         categories: List<MediaCategory>,
         statusCategories: Map<WatchStatus, Long>,
         allLabel: String,
+        sort: MediaLibrarySort = MediaLibrarySort.TITLE,
+        descending: Boolean = false,
     ): List<MediaLibraryTab> {
         if (categories.isEmpty()) {
-            return listOf(MediaLibraryTab(MediaCategory(ALL_ID, allLabel, 0, 0), entries))
+            return listOf(MediaLibraryTab(MediaCategory(ALL_ID, allLabel, 0, 0), sorted(entries, sort, descending)))
         }
         val known = categories.map { it.id }.toSet()
         val byCategory = mutableMapOf<Long, MutableList<MediaLibraryEntry>>()
@@ -120,8 +123,21 @@ object MediaLibraryGrouping {
             targets.forEach { byCategory.getOrPut(it) { mutableListOf() } += entry }
         }
         return categories.sortedBy { it.order }.map { category ->
-            MediaLibraryTab(category, byCategory[category.id].orEmpty().sortedBy { it.media.title.lowercase() })
+            MediaLibraryTab(category, sorted(byCategory[category.id].orEmpty(), sort, descending))
         }
+    }
+
+    /** Titles A–Z, most recently watched, most recently added, or most new episodes first; [descending] flips it. */
+    fun sorted(entries: List<MediaLibraryEntry>, sort: MediaLibrarySort, descending: Boolean): List<MediaLibraryEntry> {
+        val byTitle = compareBy<MediaLibraryEntry> { it.media.title.lowercase() }
+        val comparator = when (sort) {
+            MediaLibrarySort.TITLE -> byTitle
+            MediaLibrarySort.LAST_WATCHED -> compareByDescending<MediaLibraryEntry> { it.lastWatched }.then(byTitle)
+            MediaLibrarySort.DATE_ADDED -> compareByDescending<MediaLibraryEntry> { it.media.dateAdded }.then(byTitle)
+            MediaLibrarySort.NEW_EPISODES -> compareByDescending<MediaLibraryEntry> { it.newEpisodes }.then(byTitle)
+        }
+        val ordered = entries.sortedWith(comparator)
+        return if (descending) ordered.reversed() else ordered
     }
 
     /** Parses [MediaPreferences.statusCategories]. */

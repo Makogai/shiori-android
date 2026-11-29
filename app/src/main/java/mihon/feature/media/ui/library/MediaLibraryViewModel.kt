@@ -103,27 +103,33 @@ class MediaLibraryViewModel(
         preferences.statusCategories.set(MediaLibraryGrouping.formatStatusCategories(ids))
     }
 
-    fun setCategories(mediaId: Long, categoryIds: List<Long>) {
+    private val editor = MediaCategoryEditor(categoryRepository)
+
+    /** The multi-select categories sheet: [checked] added to every title, [unchecked] removed. */
+    fun setCategories(mediaIds: List<Long>, checked: Set<Long>, unchecked: Set<Long>) {
         viewModelScope.launch {
-            categoryRepository.setMediaCategories(mediaId, categoryIds)
+            editor.apply(mediaIds, checked, unchecked)
             refresh()
         }
     }
 
     fun addCategory(name: String) {
         viewModelScope.launch {
-            categoryRepository.insert(name.trim(), 0)
+            editor.create(name)
             refresh()
         }
     }
 
-    fun removeFromLibrary(media: Media) {
-        viewModelScope.launch { mediaRepository.update(media.copy(favorite = false)) }
+    fun removeFromLibrary(mediaIds: Collection<Long>) {
+        val byId = _state.value.entries.associateBy { it.media.id }
+        viewModelScope.launch {
+            mediaIds.mapNotNull { byId[it]?.media }.forEach { mediaRepository.update(it.copy(favorite = false)) }
+        }
     }
 
-    fun markAllWatched(media: Media, seen: Boolean) {
+    fun markWatched(mediaIds: Collection<Long>, seen: Boolean) {
         viewModelScope.launch {
-            episodeRepository.getByMediaId(media.id).forEach {
+            episodeRepository.getByMediaIds(mediaIds.toList()).values.flatten().filter { it.seen != seen }.forEach {
                 episodeRepository.updateProgress(it.id, seen, if (seen) it.positionMs else 0, it.durationMs)
             }
             refresh()

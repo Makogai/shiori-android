@@ -94,7 +94,10 @@ class OkHttpMediaHttp(private val client: OkHttpClient) : MediaHttp {
             .headers(headers.toHeaders())
             .post(body.toRequestBody("application/json".toMediaType()))
             .build()
-        client.newCall(request).execute().use { MediaHttpResponse(it.code, it.body.string()) }
+        client.newCall(request).execute().use { response ->
+            val headers = response.headers.associate { (name, value) -> name.lowercase() to value }
+            MediaHttpResponse(response.code, response.body.string(), headers)
+        }
     }
 }
 

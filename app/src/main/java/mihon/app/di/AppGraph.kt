@@ -51,6 +51,10 @@ import mihon.feature.friends.data.FriendsPreferences
 import mihon.feature.friends.ui.ArenaAlerts
 import mihon.feature.habits.HabitsPreferences
 import mihon.feature.habits.ReadingHabits
+import mihon.feature.media.discover.AniListCatalogClient
+import mihon.feature.media.discover.CatalogLibrary
+import mihon.feature.media.discover.CatalogMatcher
+import mihon.feature.media.discover.DiscoverPreferences
 import mihon.feature.media.runtime.MediaSourceManager
 import mihon.feature.media.tracking.MediaTrackingManager
 import mihon.feature.media.tracking.MediaTrackingPreferences
@@ -138,6 +142,10 @@ interface AppGraph : ViewModelGraph {
     val mediaSync: MediaSync
     val mediaTrackingManager: MediaTrackingManager
     val mediaTrackingPreferences: MediaTrackingPreferences
+    val discoverPreferences: DiscoverPreferences
+    val catalogMatcher: CatalogMatcher
+    val catalogLibrary: CatalogLibrary
+    val aniListCatalogClient: AniListCatalogClient
     val trackerManager: TrackerManager
     val extensionManager: ExtensionManager
     val chapterCache: ChapterCache

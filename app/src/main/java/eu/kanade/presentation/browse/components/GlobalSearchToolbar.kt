@@ -25,9 +25,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.SearchToolbar
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.SourceFilter
+import mihon.feature.media.ui.search.LocalSearchScope
+import mihon.feature.media.ui.search.SearchScopeChips
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.DoneAll
 import mihon.icons.materialsymbols.rounded.FilterList
@@ -76,6 +79,7 @@ fun GlobalSearchToolbar(
                         placeholder = stringResource(MR.strings.search_all_sources_hint),
                         onSearch = onSearch,
                     )
+                    LocalSearchScope.current?.let { SearchScopeChips(it, Modifier.padding(bottom = 4.dp)) }
                 }
             } else {
                 SearchToolbar(
@@ -175,7 +179,7 @@ fun GlobalSearchToolbar(
 
 /** iOS filter capsules: accent fill when selected, a faint accent tint otherwise. */
 @Composable
-private fun iosChipColors() = FilterChipDefaults.filterChipColors(
+internal fun iosChipColors() = FilterChipDefaults.filterChipColors(
     containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
     labelColor = MaterialTheme.colorScheme.readableAccent(),
     iconColor = MaterialTheme.colorScheme.readableAccent(),

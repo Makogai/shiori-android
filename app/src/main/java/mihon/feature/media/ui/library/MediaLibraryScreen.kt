@@ -1,12 +1,22 @@
 package mihon.feature.media.ui.library
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -15,11 +25,17 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.ZeroCornerSize
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,8 +43,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -37,6 +56,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -58,10 +78,17 @@ import mihon.feature.media.ui.extensions.MediaExtensionsScreen
 import mihon.feature.media.ui.mediaErrorMessage
 import mihon.feature.media.update.MediaUpdateJob
 import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.automirroredrounded.Label
+import mihon.icons.materialsymbols.rounded.BookmarkRemove
+import mihon.icons.materialsymbols.rounded.DoneAll
 import mihon.icons.materialsymbols.rounded.Explore
 import mihon.icons.materialsymbols.rounded.Movie
+import mihon.icons.materialsymbols.rounded.RemoveDone
+import mihon.icons.materialsymbols.rounded.SelectAll
 import mihon.icons.materialsymbols.rounded.SmartDisplay
 import mihon.icons.materialsymbols.rounded.Storage
+import mihon.icons.materialsymbols.rounded.Tune
+import mihon.icons.materialsymbols.roundedfilled.CheckCircle
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.SegmentedPicker
 import tachiyomi.presentation.core.components.material.PullRefresh
@@ -87,7 +114,13 @@ fun MediaLibraryScreen(mode: MediaMode) {
     val tabPreference = remember(mode) { prefs.libraryTab(mode) }
     val selectedTab by tabPreference.collectAsState()
     val snackbar = remember { SnackbarHostState() }
-    var sheetFor by remember { mutableStateOf<MediaLibraryEntry?>(null) }
+    var selection by remember { mutableStateOf(emptySet<Long>()) }
+    var categorySheet by remember { mutableStateOf(false) }
+    var displaySheet by remember { mutableStateOf(false) }
+    val sort by prefs.librarySort.collectAsState()
+    val descending by prefs.librarySortDescending.collectAsState()
+    val showCounts by prefs.libraryShowCounts.collectAsState()
+    val showContinue by prefs.libraryShowContinue.collectAsState()
     val launcher = graph.mediaPlaybackLauncher
     val refreshing by remember { MediaUpdateJob.isRunning(context) }.collectAsState(initial = false)
 
@@ -100,8 +133,18 @@ fun MediaLibraryScreen(mode: MediaMode) {
         state.entries.filter { MediaLibraryGrouping.matches(it.media, mode, tvFilter) }
     }
     val allLabel = stringResource(MR.strings.all)
-    val tabs = remember(entries, state.categories, state.statusCategories) {
-        MediaLibraryGrouping.tabs(entries, state.categories, state.statusCategories, allLabel)
+    val tabs = remember(entries, state.categories, state.statusCategories, sort, descending) {
+        MediaLibraryGrouping.tabs(entries, state.categories, state.statusCategories, allLabel, sort, descending)
+    }
+    // Titles that left the library drop out of the selection.
+    val selectedEntries = remember(entries, selection) { entries.filter { it.media.id in selection } }
+    LaunchedEffect(selection.isEmpty()) { HomeScreen.showBottomNav(selection.isEmpty()) }
+    DisposableEffect(Unit) {
+        onDispose { scope.launch { HomeScreen.showBottomNav(true) } }
+    }
+    BackHandler(enabled = selection.isNotEmpty()) { selection = emptySet() }
+    val toggle: (MediaLibraryEntry) -> Unit = { entry ->
+        selection = if (entry.media.id in selection) selection - entry.media.id else selection + entry.media.id
     }
     val continueWatching = remember(entries) { MediaLibraryGrouping.continueWatching(entries) }
     val current = tabs.getOrNull(selectedTab.coerceIn(0, (tabs.size - 1).coerceAtLeast(0)))
@@ -126,6 +169,36 @@ fun MediaLibraryScreen(mode: MediaMode) {
                 title = stringResource(MR.strings.label_library),
                 largeTitle = true,
                 scrollBehavior = scrollBehavior,
+                actions = {
+                    IconButton(onClick = { displaySheet = true }) {
+                        Icon(MaterialSymbols.Rounded.Tune, stringResource(MR.strings.action_display))
+                    }
+                },
+                actionModeCounter = selectedEntries.size,
+                onCancelActionMode = { selection = emptySet() },
+                actionModeActions = {
+                    IconButton(onClick = { selection = selection + current?.entries.orEmpty().map { it.media.id } }) {
+                        Icon(MaterialSymbols.Rounded.SelectAll, stringResource(MR.strings.action_select_all))
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            MediaSelectionBar(
+                visible = selectedEntries.isNotEmpty(),
+                onCategories = { categorySheet = true },
+                onWatched = {
+                    viewModel.markWatched(selection, true)
+                    selection = emptySet()
+                },
+                onUnwatched = {
+                    viewModel.markWatched(selection, false)
+                    selection = emptySet()
+                },
+                onRemove = {
+                    viewModel.removeFromLibrary(selection)
+                    selection = emptySet()
+                },
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -166,7 +239,7 @@ fun MediaLibraryScreen(mode: MediaMode) {
                             )
                         }
                     }
-                    if (continueWatching.isNotEmpty()) {
+                    if (showContinue && continueWatching.isNotEmpty() && selection.isEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "continue") {
                             ContinueWatchingRow(continueWatching, onPlay = play, onOpen = open)
                         }
@@ -174,6 +247,7 @@ fun MediaLibraryScreen(mode: MediaMode) {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "tabs") {
                         CategoryCapsules(
                             tabs = tabs,
+                            showCounts = showCounts,
                             selected = tabs.indexOf(current),
                             onSelect = { tabPreference.set(it) },
                         )
@@ -198,9 +272,12 @@ fun MediaLibraryScreen(mode: MediaMode) {
                             progress = entry.progress,
                             badge = entry.newEpisodes,
                             badgeDescription = badgeDescription,
-                            onClick = { open(entry) },
-                            onLongClick = { sheetFor = entry },
-                            overlay = { TrackBadgeDot(entry.trackBadge) },
+                            onClick = { if (selection.isEmpty()) open(entry) else toggle(entry) },
+                            onLongClick = { toggle(entry) },
+                            overlay = {
+                                TrackBadgeDot(entry.trackBadge)
+                                if (entry.media.id in selection) SelectedOverlay()
+                            },
                         )
                     }
                 }
@@ -208,31 +285,123 @@ fun MediaLibraryScreen(mode: MediaMode) {
         }
     }
 
-    sheetFor?.let { entry ->
-        MediaEntrySheet(
-            entry = entry,
+    if (categorySheet && selectedEntries.isNotEmpty()) {
+        MediaCategorySheet(
+            entries = selectedEntries,
             categories = state.categories,
-            onDismissRequest = { sheetFor = null },
-            onOpen = { open(entry) },
-            onPlay = { play(entry) },
-            onSetCategories = { viewModel.setCategories(entry.media.id, it) },
+            onDismissRequest = {
+                categorySheet = false
+                selection = emptySet()
+            },
+            onApply = { checked, unchecked ->
+                viewModel.setCategories(selectedEntries.map { it.media.id }, checked, unchecked)
+            },
             onAddCategory = viewModel::addCategory,
-            onMarkWatched = { viewModel.markAllWatched(entry.media, it) },
-            onRemove = { viewModel.removeFromLibrary(entry.media) },
+            onEditCategories = { navigator.push(MediaCategoriesScreen()) },
+        )
+    }
+    if (displaySheet) {
+        MediaLibraryDisplaySheet(
+            sort = sort,
+            descending = descending,
+            showCounts = showCounts,
+            showContinue = showContinue,
+            onSort = { prefs.librarySort.set(it) },
+            onDescending = { prefs.librarySortDescending.set(it) },
+            onShowCounts = { prefs.libraryShowCounts.set(it) },
+            onShowContinue = { prefs.libraryShowContinue.set(it) },
+            onEditCategories = { navigator.push(MediaCategoriesScreen()) },
+            onDismissRequest = { displaySheet = false },
+        )
+    }
+}
+
+/** A selected poster: a light wash and a check in the corner. */
+@Composable
+private fun BoxScope.SelectedOverlay() {
+    Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)))
+    Icon(
+        MaterialSymbols.RoundedFilled.CheckCircle,
+        null,
+        tint = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+            .align(Alignment.TopStart)
+            .padding(6.dp)
+            .size(24.dp)
+            .clip(CircleShape)
+            .background(Color.White),
+    )
+}
+
+/** The selection's actions above the navigation bar: categories, watched, unwatched, remove. */
+@Composable
+private fun MediaSelectionBar(
+    visible: Boolean,
+    onCategories: () -> Unit,
+    onWatched: () -> Unit,
+    onUnwatched: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    AnimatedVisibility(visible = visible, enter = expandVertically(), exit = shrinkVertically()) {
+        Surface(
+            shape = MaterialTheme.shapes.large.copy(bottomEnd = ZeroCornerSize, bottomStart = ZeroCornerSize),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            Row(Modifier.navigationBarsPadding().padding(horizontal = 8.dp, vertical = 10.dp)) {
+                SelectionAction(
+                    MaterialSymbols.AutoMirroredRounded.Label,
+                    stringResource(MR.strings.categories),
+                    onCategories,
+                )
+                SelectionAction(MaterialSymbols.Rounded.DoneAll, stringResource(MR.strings.media_watched), onWatched)
+                SelectionAction(
+                    MaterialSymbols.Rounded.RemoveDone,
+                    stringResource(MR.strings.media_mark_unwatched),
+                    onUnwatched,
+                )
+                SelectionAction(
+                    MaterialSymbols.Rounded.BookmarkRemove,
+                    stringResource(MR.strings.action_remove),
+                    onRemove,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.SelectionAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .weight(1f)
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, null, modifier = Modifier.size(22.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 4.dp),
         )
     }
 }
 
 @Composable
-private fun ContinueWatchingRow(
+internal fun ContinueWatchingRow(
     entries: List<MediaLibraryEntry>,
     onPlay: (MediaLibraryEntry) -> Unit,
     onOpen: (MediaLibraryEntry) -> Unit,
+    showHeader: Boolean = true,
+    horizontalPadding: Dp = 4.dp,
 ) {
     Column(Modifier.padding(bottom = 8.dp)) {
-        GroupedSectionHeader(stringResource(MR.strings.media_continue_watching))
+        if (showHeader) GroupedSectionHeader(stringResource(MR.strings.media_continue_watching))
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 4.dp),
+            contentPadding = PaddingValues(horizontal = horizontalPadding),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(entries, key = { it.media.id }) { entry ->
@@ -285,7 +454,7 @@ private fun ContinueCard(entry: MediaLibraryEntry, onPlay: () -> Unit, onOpen: (
 }
 
 @Composable
-private fun CategoryCapsules(tabs: List<MediaLibraryTab>, selected: Int, onSelect: (Int) -> Unit) {
+private fun CategoryCapsules(tabs: List<MediaLibraryTab>, showCounts: Boolean, selected: Int, onSelect: (Int) -> Unit) {
     val haptic = LocalHapticFeedback.current
     LazyRow(
         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
@@ -295,7 +464,7 @@ private fun CategoryCapsules(tabs: List<MediaLibraryTab>, selected: Int, onSelec
             val tab = tabs[index]
             val isSelected = index == selected
             Text(
-                text = "${tab.category.name}  ${tab.entries.size}",
+                text = if (showCounts) "${tab.category.name}  ${tab.entries.size}" else tab.category.name,
                 style = MaterialTheme.typography.labelLarge,
                 color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,

@@ -46,6 +46,7 @@ import eu.kanade.presentation.components.DropdownMenu
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import mihon.app.di.appGraph
+import mihon.feature.media.discover.onboarding.ModeChipCoachMark
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Check
 import mihon.icons.materialsymbols.rounded.CollectionsBookmark
@@ -132,6 +133,7 @@ fun MediaPreferences.switchTo(mode: MediaMode) {
 @Composable
 fun MediaModeChip() {
     val prefs = LocalContext.current.appGraph.mediaPreferences
+    val discoverPreferences = LocalContext.current.appGraph.discoverPreferences
     val haptic = LocalHapticFeedback.current
     val mode = rememberMediaMode()
     val hidden by prefs.hiddenModes.collectAsState()
@@ -147,6 +149,7 @@ fun MediaModeChip() {
                 .clip(CircleShape)
                 .clickable(role = Role.Button) {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    discoverPreferences.chipCoachShown.set(true)
                     expanded = true
                 }
                 .heightIn(min = 40.dp)
@@ -194,6 +197,7 @@ fun MediaModeChip() {
                 manage = true
             },
         )
+        ModeChipCoachMark(mode)
     }
     if (manage) ManageModesSheet(onDismissRequest = { manage = false })
 }

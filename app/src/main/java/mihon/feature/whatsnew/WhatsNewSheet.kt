@@ -243,6 +243,26 @@ private val notesByVersion: List<Pair<Int, List<Highlight>>> = listOf(
             MR.strings.whats_new_52_same_detail,
         ),
     ),
+    53 to listOf(
+        Highlight(
+            MaterialSymbols.Rounded.Explore,
+            Color(0xFF5856D6),
+            MR.strings.whats_new_53_discover_title,
+            MR.strings.whats_new_53_discover,
+        ),
+        Highlight(
+            MaterialSymbols.Rounded.SmartDisplay,
+            Color(0xFFFF2D55),
+            MR.strings.whats_new_53_show_title,
+            MR.strings.whats_new_53_show,
+        ),
+        Highlight(
+            MaterialSymbols.Rounded.CalendarMonth,
+            Color(0xFF34C759),
+            MR.strings.whats_new_53_schedule_title,
+            MR.strings.whats_new_53_schedule,
+        ),
+    ),
 )
 
 /** The notes to show: every release after [sinceVersion] (so a skipped update isn't missed), else the latest. */

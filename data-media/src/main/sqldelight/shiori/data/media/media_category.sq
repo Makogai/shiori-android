@@ -28,3 +28,13 @@ SELECT last_insert_rowid();
 delete:
 DELETE FROM media_category
 WHERE id = :id;
+
+updateName:
+UPDATE media_category
+SET name = :name
+WHERE id = :id;
+
+updateOrder:
+UPDATE media_category
+SET `order` = :order
+WHERE id = :id;

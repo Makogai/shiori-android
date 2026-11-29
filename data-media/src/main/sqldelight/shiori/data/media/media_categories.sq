@@ -15,3 +15,7 @@ VALUES (:mediaId, :categoryId);
 deleteByMediaId:
 DELETE FROM media_categories
 WHERE media_id = :mediaId;
+
+deleteByCategoryId:
+DELETE FROM media_categories
+WHERE category_id = :categoryId;

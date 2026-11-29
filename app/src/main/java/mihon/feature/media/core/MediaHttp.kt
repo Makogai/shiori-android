@@ -1,8 +1,10 @@
 package mihon.feature.media.core
 
+/** [headers] have lower-case names. */
 class MediaHttpResponse(
     val status: Int,
     val body: String,
+    val headers: Map<String, String> = emptyMap(),
 )
 
 /**

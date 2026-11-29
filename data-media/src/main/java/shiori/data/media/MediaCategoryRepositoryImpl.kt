@@ -41,4 +41,22 @@ class MediaCategoryRepositoryImpl(
             categoryIds.forEach { database.media_categoriesQueries.insert(mediaId, it) }
         }
     }
+
+    override suspend fun rename(id: Long, name: String) {
+        database.media_categoryQueries.updateName(name, id)
+    }
+
+    override suspend fun delete(id: Long) {
+        database.transaction {
+            // Not left to ON DELETE CASCADE, which only runs with foreign keys switched on.
+            database.media_categoriesQueries.deleteByCategoryId(id)
+            database.media_categoryQueries.delete(id)
+        }
+    }
+
+    override suspend fun reorder(ids: List<Long>) {
+        database.transaction {
+            ids.forEachIndexed { index, id -> database.media_categoryQueries.updateOrder(index.toLong(), id) }
+        }
+    }
 }

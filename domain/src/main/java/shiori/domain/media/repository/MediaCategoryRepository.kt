@@ -12,4 +12,12 @@ interface MediaCategoryRepository {
     suspend fun insert(name: String, flags: Long): Long
 
     suspend fun setMediaCategories(mediaId: Long, categoryIds: List<Long>)
+
+    suspend fun rename(id: Long, name: String)
+
+    /** Removes the category; its titles keep their other categories. */
+    suspend fun delete(id: Long)
+
+    /** Writes `order` = position in [ids] for each. */
+    suspend fun reorder(ids: List<Long>)
 }

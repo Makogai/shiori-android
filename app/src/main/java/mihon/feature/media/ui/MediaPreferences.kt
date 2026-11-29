@@ -80,4 +80,23 @@ class MediaPreferences(
     /** The audio language the user picked for a title; empty when never picked. */
     fun audioLanguage(mediaKey: String): Preference<String> =
         preferenceStore.getString("pref_media_audio_lang_${mediaKey.hashCode()}", "")
+
+    /** A title's own Episodes tab options (`EpisodeDisplay.encode`); empty follows [episodeDisplayDefault]. */
+    fun episodeDisplay(mediaKey: String): Preference<String> =
+        preferenceStore.getString("pref_media_episode_display_${mediaKey.hashCode()}", "")
+
+    val episodeDisplayDefault: Preference<String> = preferenceStore.getString("pref_media_episode_display", "")
+
+    val librarySort: Preference<MediaLibrarySort> =
+        preferenceStore.getEnum("pref_media_library_sort", MediaLibrarySort.TITLE)
+
+    val librarySortDescending: Preference<Boolean> =
+        preferenceStore.getBoolean("pref_media_library_sort_desc", false)
+
+    val libraryShowCounts: Preference<Boolean> = preferenceStore.getBoolean("pref_media_library_counts", true)
+
+    val libraryShowContinue: Preference<Boolean> = preferenceStore.getBoolean("pref_media_library_continue", true)
 }
+
+/** How a media library category orders its titles. */
+enum class MediaLibrarySort { TITLE, LAST_WATCHED, DATE_ADDED, NEW_EPISODES }

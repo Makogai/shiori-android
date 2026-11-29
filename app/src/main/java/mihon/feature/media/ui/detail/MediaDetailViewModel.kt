@@ -26,7 +26,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import mihon.feature.media.core.CinemetaClient
+import mihon.feature.media.core.EpisodeExtra
+import mihon.feature.media.core.EpisodeExtras
 import mihon.feature.media.core.MediaStream
+import mihon.feature.media.core.ShowRelation
 import mihon.feature.media.runtime.MediaDetail
 import mihon.feature.media.runtime.MediaOptions
 import mihon.feature.media.runtime.MediaSourceHost
@@ -57,8 +61,23 @@ data class EpisodeRow(
     val seen: Boolean,
     val filler: Boolean,
     val id: Long?,
+    val airDateMs: Long? = null,
+    /** Out of 10. */
+    val rating: Double? = null,
 ) {
     val progress: Float get() = if (durationMs > 0 && !seen) positionMs.toFloat() / durationMs else 0f
+
+    /** Fills what the source left out from [extra]: a real title, still, length, air date and rating. */
+    fun withExtra(extra: EpisodeExtra?): EpisodeRow {
+        if (extra == null) return this
+        return copy(
+            title = title?.takeUnless { EpisodeExtras.isGeneric(it) } ?: extra.title ?: title,
+            still = still ?: extra.image,
+            durationMs = durationMs.takeIf { it > 0 } ?: extra.runtimeMinutes?.let { it * 60_000L } ?: 0,
+            airDateMs = airDateMs ?: extra.airDateMs,
+            rating = rating ?: extra.rating,
+        )
+    }
 
     companion object {
         fun stored(episode: MediaEpisode) = EpisodeRow(
@@ -100,6 +119,8 @@ class MediaDetailViewModel(
     private val launcher: MediaPlaybackLauncher,
     private val preferences: MediaPreferences,
     private val tracking: MediaTrackingManager,
+    private val showInfo: MediaShowInfo,
+    private val relationFinder: RelationFinder,
 ) : ViewModel() {
 
     @AssistedFactory
@@ -127,6 +148,13 @@ class MediaDetailViewModel(
         val catchUp: CatchUp? = null,
         /** The tracker whose search dialog is open. */
         val searchFor: AnimeTrackerApi? = null,
+        val info: ShowInfo? = null,
+        val infoLoading: Boolean = false,
+        /** Air dates and ratings the source put on its episodes, by episode URL. */
+        val sourceExtras: Map<String, EpisodeExtra> = emptyMap(),
+        val display: EpisodeDisplay = EpisodeDisplay(),
+        val displayIsOwn: Boolean = false,
+        val query: String = "",
     ) {
         val seasons: List<Double> get() = episodes.map { it.season }.filter { it > 0 }.distinct().sorted()
         val visibleEpisodes: List<EpisodeRow>
@@ -143,12 +171,26 @@ class MediaDetailViewModel(
                 return episodes.drop(last + 1).firstOrNull { !it.seen } ?: episodes.firstOrNull()
             }
         val started: Boolean get() = episodes.any { it.seen || it.positionMs > 0 }
+
+        /** The season's episodes with the source's, ani.zip's and Cinemeta's extras filled in. */
+        fun decorated(): List<EpisodeRow> {
+            val aniZip = info?.episodeExtras.orEmpty()
+            val videos = info?.cinemeta?.videos.orEmpty()
+            return visibleEpisodes.map { row ->
+                val whole = row.number.toInt().takeIf { it.toDouble() == row.number }
+                val fromCatalog = whole?.let { number ->
+                    aniZip[number] ?: videos[row.season.toInt().coerceAtLeast(1) to number]
+                }
+                row.withExtra(sourceExtras[row.url]?.orElse(fromCatalog) ?: fromCatalog)
+            }
+        }
     }
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
 
     private val key = "$sourceId|$url"
+    private val displayStore = EpisodeDisplayStore(preferences)
     private val storeLock = Mutex()
     private var remoteEpisodes: List<RemoteEpisode> = emptyList()
     private var synced = false
@@ -166,7 +208,13 @@ class MediaDetailViewModel(
     val trackingNotices get() = tracking.notice
 
     init {
-        _state.update { it.copy(category = preferences.preferredCategory(key).get().ifBlank { null }) }
+        _state.update {
+            it.copy(
+                category = preferences.preferredCategory(key).get().ifBlank { null },
+                display = displayStore.get(key),
+                displayIsOwn = displayStore.hasOwn(key),
+            )
+        }
         viewModelScope.launch { tracking.revision.collect { refreshTracking() } }
         viewModelScope.launch {
             mediaRepository.getByUrlAndSourceId(url, sourceId)?.let { observe(it) }
@@ -186,9 +234,12 @@ class MediaDetailViewModel(
                     if ("getEpisodes" in host.description.methods) host.getEpisodes(url, options) else emptyList()
                 }
                 synced = false
+                val sourceExtras = remoteEpisodes.associate { it.url to EpisodeExtras.fromSource(it.raw) }
+                    .filterValues { it != EpisodeExtra() }
                 _state.update { state ->
                     state.copy(
                         loading = false,
+                        sourceExtras = sourceExtras,
                         detail = detail,
                         sourceName = host.name,
                         baseUrl = host.info.baseUrl,
@@ -198,6 +249,7 @@ class MediaDetailViewModel(
                     )
                 }
                 refreshTracking()
+                loadInfo(detail)
                 // A stored entry gets the source's latest episodes now; others only once the user acts.
                 if (_state.value.media != null) store(null)
             } catch (e: CancellationException) {
@@ -237,6 +289,57 @@ class MediaDetailViewModel(
         synced = true
         observe(media)
         media
+    }
+
+    private fun loadInfo(detail: MediaDetail) {
+        if (_state.value.info != null || _state.value.infoLoading) return
+        _state.update { it.copy(infoLoading = true) }
+        viewModelScope.launch {
+            val info = try {
+                if (isAnime()) {
+                    val ids = _state.value.media?.let { media ->
+                        mediaRepository.getExternalIdsByMediaIds(listOf(media.id))[media.id].orEmpty()
+                            .associate { it.provider to it.externalId }
+                    }.orEmpty()
+                    showInfo.anime(
+                        anilistId = detail.anilistId ?: ids["anilist"]?.toLongOrNull(),
+                        malId = detail.malId ?: ids["mal"]?.toLongOrNull(),
+                        title = detail.item.title.ifBlank { null },
+                    )
+                } else {
+                    CinemetaClient.imdbIdOf(detail.raw, detail.item.id)?.let { showInfo.tv(it, _state.value.isMovie) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            _state.update { it.copy(info = info ?: ShowInfo(), infoLoading = false) }
+        }
+    }
+
+    fun setQuery(query: String) = _state.update { it.copy(query = query) }
+
+    fun setDisplay(display: EpisodeDisplay) {
+        displayStore.set(key, display)
+        _state.update { it.copy(display = display, displayIsOwn = true) }
+    }
+
+    fun useDisplayAsDefault() {
+        displayStore.setDefault(key, _state.value.display)
+        _state.update { it.copy(displayIsOwn = false) }
+    }
+
+    /** Finds a related title on the installed sources; null when none has it. */
+    suspend fun findRelation(relation: ShowRelation): RelationFinder.Match? = relationFinder.find(relation, sourceId)
+
+    fun markAllWatched(seen: Boolean) {
+        viewModelScope.launch {
+            val media = store(null)
+            episodeRepository.getByMediaId(media.id).filter { it.seen != seen }.forEach {
+                episodeRepository.updateProgress(it.id, seen, if (seen) it.positionMs else 0, it.durationMs)
+            }
+        }
     }
 
     fun toggleFavorite() {

@@ -3,6 +3,7 @@ package mihon.feature.media.ui.detail
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
@@ -27,11 +28,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -46,26 +49,37 @@ import mihon.feature.media.ui.library.remainingText
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Check
 import mihon.icons.materialsymbols.rounded.DoneAll
+import mihon.icons.materialsymbols.rounded.Download
 import mihon.icons.materialsymbols.rounded.RemoveDone
 import mihon.icons.materialsymbols.rounded.Tune
+import mihon.icons.materialsymbols.roundedfilled.CheckCircle
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.theme.IosColors
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import kotlin.math.roundToInt
 
 /**
- * An episode: still, number and title, duration or time left, progress, watched check and filler tag. Swiping it
- * sideways toggles watched; a long press offers the rest.
+ * An episode: still (dimmed with a check once watched, progress along its foot), number and title, then a quiet line
+ * of filler tag, length or time left, air date and rating, and the download button on the side. Swiping it sideways
+ * toggles watched; a long press offers the rest. [background] is the page colour the row slides over.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun EpisodeRowItem(
     row: EpisodeRow,
     fallbackStill: String?,
+    background: Color,
     onClick: () -> Unit,
     onPicker: () -> Unit,
     onWatched: (Boolean) -> Unit,
     onPrevious: () -> Unit,
+    onDownload: () -> Unit,
+    showAirDate: Boolean,
+    showRating: Boolean,
 ) {
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -92,14 +106,14 @@ fun EpisodeRowItem(
             Icon(
                 if (row.seen) MaterialSymbols.Rounded.RemoveDone else MaterialSymbols.Rounded.Check,
                 null,
-                tint = androidx.compose.ui.graphics.Color.White,
+                tint = Color.White,
                 modifier = Modifier.padding(start = 24.dp).alpha((offset.value / threshold).coerceIn(0f, 1f)),
             )
         }
         Row(
             modifier = Modifier
                 .offset { IntOffset(offset.value.roundToInt(), 0) }
-                .background(MaterialTheme.colorScheme.background)
+                .background(background)
                 .pointerInput(row.seen) {
                     detectHorizontalDragGestures(
                         onDragEnd = {
@@ -136,18 +150,26 @@ fun EpisodeRowItem(
                         },
                     )
                 }
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(start = 20.dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            MediaStill(
-                url = row.still ?: fallbackStill,
-                progress = row.progress,
-                modifier = Modifier
-                    .width(132.dp)
-                    .alpha(if (row.seen) 0.55f else 1f),
-                corner = 8.dp,
-            )
-            Column(Modifier.padding(start = 12.dp).weight(1f)) {
+            Box(Modifier.width(128.dp)) {
+                MediaStill(
+                    url = row.still ?: fallbackStill,
+                    progress = row.progress,
+                    modifier = Modifier.alpha(if (row.seen) 0.5f else 1f),
+                    corner = 8.dp,
+                )
+                if (row.seen) {
+                    Icon(
+                        MaterialSymbols.RoundedFilled.CheckCircle,
+                        null,
+                        tint = Color.White,
+                        modifier = Modifier.align(Alignment.Center).size(26.dp),
+                    )
+                }
+            }
+            Column(Modifier.padding(start = 14.dp).weight(1f)) {
                 Text(
                     text = listOfNotNull(label, row.title).joinToString(" · "),
                     style = MaterialTheme.typography.titleSmall,
@@ -155,37 +177,49 @@ fun EpisodeRowItem(
                     overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.run { if (row.seen) onSurfaceVariant else onSurface },
                 )
-                val time = remainingText(row.positionMs, row.durationMs)?.takeIf { !row.seen }
-                    ?.let { stringResource(MR.strings.media_time_left, it) }
-                    ?: row.durationMs.takeIf { it > 0 }?.let { "${(it / 60_000).coerceAtLeast(1)}m" }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (row.filler) {
+                val meta = episodeMeta(row, showAirDate, showRating)
+                if (meta.isNotEmpty() || row.filler) {
+                    Row(
+                        modifier = Modifier.padding(top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (row.filler) {
+                            Text(
+                                text = stringResource(MR.strings.media_filler),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = IosColors.Orange,
+                                modifier = Modifier
+                                    .padding(end = 6.dp)
+                                    .clip(CircleShape)
+                                    .background(IosColors.Orange.copy(alpha = 0.14f))
+                                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                            )
+                        }
                         Text(
-                            text = stringResource(MR.strings.media_filler),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = IosColors.Orange,
-                            modifier = Modifier
-                                .padding(end = 6.dp)
-                                .clip(CircleShape)
-                                .background(IosColors.Orange.copy(alpha = 0.14f))
-                                .padding(horizontal = 6.dp, vertical = 1.dp),
-                        )
-                    }
-                    time?.let {
-                        Text(
-                            it,
+                            meta,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
             }
-            if (row.seen) {
+            val downloadLabel = stringResource(MR.strings.media_download_episode)
+            Box(
+                modifier = Modifier
+                    .padding(start = 4.dp)
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClickLabel = downloadLabel, onClick = onDownload)
+                    .semantics { contentDescription = downloadLabel },
+                contentAlignment = Alignment.Center,
+            ) {
                 Icon(
-                    MaterialSymbols.Rounded.Check,
+                    MaterialSymbols.Rounded.Download,
                     null,
-                    tint = IosColors.Green,
-                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.size(22.dp),
                 )
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -219,3 +253,19 @@ fun EpisodeRowItem(
         }
     }
 }
+
+/** "24 min · 6 Oct 2023 · ★ 8.4": time left while started, else the length; date and rating when switched on. */
+@Composable
+private fun episodeMeta(row: EpisodeRow, showAirDate: Boolean, showRating: Boolean): String {
+    val time = remainingText(row.positionMs, row.durationMs)?.takeIf { !row.seen }
+        ?.let { stringResource(MR.strings.media_time_left, it) }
+        ?: row.durationMs.takeIf {
+            it > 0
+        }?.let { stringResource(MR.strings.media_minutes, (it / 60_000).toInt().coerceAtLeast(1)) }
+    val date = row.airDateMs?.takeIf { showAirDate }?.let { airDate(it) }
+    val rating = row.rating?.takeIf { showRating }?.let { "\u2605 " + formatRating(it) }
+    return listOfNotNull(time, date, rating).joinToString(" · ")
+}
+
+fun airDate(epochMs: Long): String = Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).toLocalDate()
+    .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))

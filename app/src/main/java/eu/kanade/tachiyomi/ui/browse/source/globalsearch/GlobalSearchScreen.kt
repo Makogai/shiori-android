@@ -14,6 +14,7 @@ import eu.kanade.presentation.browse.GlobalSearchScreen
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreen
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
+import mihon.feature.media.ui.search.LocalSearchScope
 import tachiyomi.presentation.core.screens.LoadingScreen
 
 class GlobalSearchScreen(
@@ -32,6 +33,17 @@ class GlobalSearchScreen(
                 create(initialQuery = searchQuery, initialExtensionFilter = extensionFilter)
             }
         val state by viewModel.state.collectAsState()
+        val scope = if (asTab) LocalSearchScope.current else null
+        if (scope != null) {
+            // The Search tab's scopes share one query: pick up what was typed in another scope.
+            LaunchedEffect(Unit) {
+                if (scope.query.isNotBlank() && scope.query != state.searchQuery) {
+                    viewModel.updateSearchQuery(scope.query)
+                    viewModel.search()
+                }
+            }
+            LaunchedEffect(state.searchQuery) { scope.query = state.searchQuery.orEmpty() }
+        }
         var showSingleLoadingScreen by remember {
             mutableStateOf(searchQuery.isNotEmpty() && !extensionFilter.isNullOrEmpty() && state.total == 1)
         }
