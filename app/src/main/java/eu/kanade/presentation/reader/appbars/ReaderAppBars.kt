@@ -8,10 +8,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,22 +23,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.components.AppBar
+import eu.kanade.presentation.components.GlassTheme
+import eu.kanade.presentation.components.glassPanel
 import eu.kanade.presentation.reader.components.ChapterNavigator
 import eu.kanade.presentation.reader.components.ChapterNavigatorType
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
@@ -92,15 +85,9 @@ fun ReaderAppBars(
     onToggleAutoScroll: () -> Unit,
 ) {
     // The iOS reader chrome: floating dark glass panels over the page, dark in either theme.
-    val backgroundColor = ReaderGlass
-    val panelShape = RoundedCornerShape(24.dp)
-    val panel = Modifier
-        .shadow(12.dp, panelShape)
-        .clip(panelShape)
-        .background(backgroundColor)
-        .border(0.5.dp, Color.White.copy(alpha = 0.12f), panelShape)
+    val panel = Modifier.glassPanel()
 
-    ReaderGlassTheme {
+    GlassTheme {
         Column(modifier = Modifier.fillMaxHeight()) {
             AnimatedVisibility(
                 visible = visible,
@@ -212,23 +199,3 @@ fun ReaderAppBars(
         }
     }
 }
-
-/** Dark glass colours for the reader chrome, whatever the app theme. */
-@Composable
-private fun ReaderGlassTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = MaterialTheme.colorScheme.copy(
-            surface = ReaderGlassSurface,
-            surfaceTint = Color.Transparent,
-            surfaceContainer = ReaderGlassSurface,
-            onSurface = Color.White,
-            onSurfaceVariant = Color.White.copy(alpha = 0.7f),
-            onBackground = Color.White,
-        ),
-    ) {
-        CompositionLocalProvider(LocalContentColor provides Color.White, content = content)
-    }
-}
-
-private val ReaderGlass = Color(0xFF1C1C1E).copy(alpha = 0.9f)
-private val ReaderGlassSurface = Color(0xFF2C2C2E)

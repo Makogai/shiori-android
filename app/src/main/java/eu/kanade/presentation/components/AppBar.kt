@@ -46,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
@@ -150,6 +151,7 @@ fun AppBar(
     bottomContent: (@Composable () -> Unit)? = null,
 ) {
     val glass = backgroundColor != Color.Transparent
+    val leading = LocalAppBarLeading.current
     val glassActions: @Composable RowScope.() -> Unit = {
         // iOS 26 bar buttons: grouped on one floating glass capsule.
         Row(
@@ -166,15 +168,15 @@ fun AppBar(
                     contentDescription = stringResource(MR.strings.action_cancel),
                 )
             }
-        } else {
-            navigateUp?.let {
-                IconButton(
-                    onClick = it,
-                    modifier = if (glass) Modifier.padding(start = 8.dp).iosGlassCapsule() else Modifier,
-                ) {
-                    UpIcon(navigationIcon = navigationIcon)
-                }
+        } else if (navigateUp != null) {
+            IconButton(
+                onClick = navigateUp,
+                modifier = if (glass) Modifier.padding(start = 8.dp).iosGlassCapsule() else Modifier,
+            ) {
+                UpIcon(navigationIcon = navigationIcon)
             }
+        } else {
+            leading?.invoke()
         }
     }
     val containerColor = backgroundColor ?: MaterialTheme.colorScheme.surfaceColorAtElevation(
@@ -229,6 +231,9 @@ fun AppBar(
         bottomContent?.invoke()
     }
 }
+
+/** Content for the leading slot of tab-root bars without an up button, such as the media mode chip. */
+val LocalAppBarLeading = staticCompositionLocalOf<(@Composable () -> Unit)?> { null }
 
 /** Scroll behaviour of a tab root's large title: it collapses into the bar as the content scrolls. */
 @Composable

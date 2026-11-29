@@ -66,6 +66,10 @@ import mihon.feature.friends.ui.SuggestionsScreen
 import mihon.feature.habits.TodayPill
 import mihon.feature.library.LibrarySections
 import mihon.feature.library.SurpriseMeScreen
+import mihon.feature.media.ui.MediaTabHost
+import mihon.feature.media.ui.library.MediaLibraryScreen
+import mihon.feature.media.ui.libraryIcon
+import mihon.feature.media.ui.rememberMediaMode
 import mihon.feature.migration.config.MigrationConfigScreen
 import mihon.feature.queue.BingeQueueScreen
 import mihon.feature.shelves.LibraryShelvesViewModel
@@ -73,7 +77,6 @@ import mihon.feature.tracklibrary.TrackLibraryScreen
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.Help
 import mihon.icons.materialsymbols.rounded.CollectionsBookmark
-import mihon.icons.materialsymbols.roundedfilled.CollectionsBookmark
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.model.LibraryManga
@@ -94,7 +97,7 @@ data object LibraryTab : Tab {
             return TabOptions(
                 index = 0u,
                 title = stringResource(MR.strings.label_library),
-                icon = rememberVectorPainter(MaterialSymbols.RoundedFilled.CollectionsBookmark),
+                icon = rememberVectorPainter(rememberMediaMode().libraryIcon),
             )
         }
 
@@ -104,6 +107,11 @@ data object LibraryTab : Tab {
 
     @Composable
     override fun Content() {
+        MediaTabHost(manga = { MangaContent() }, media = { MediaLibraryScreen(it) })
+    }
+
+    @Composable
+    private fun MangaContent() {
         val navigator = LocalNavigator.currentOrThrow
         val context = LocalContext.current
         val scope = rememberCoroutineScope()

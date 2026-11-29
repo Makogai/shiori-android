@@ -27,6 +27,8 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.receiveAsFlow
+import mihon.feature.media.ui.MediaTabHost
+import mihon.feature.media.ui.browse.MediaBrowseScreen
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.roundedfilled.Explore
 import tachiyomi.i18n.MR
@@ -56,6 +58,11 @@ data object BrowseTab : Tab {
 
     @Composable
     override fun Content() {
+        MediaTabHost(manga = { MangaContent() }, media = { MediaBrowseScreen(it) })
+    }
+
+    @Composable
+    private fun MangaContent() {
         val context = LocalContext.current
 
         // Hoisted for extensions tab's search bar

@@ -7,11 +7,13 @@ import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import eu.kanade.tachiyomi.data.backup.BackupDecoder
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
+import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupExtensionStore
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
 import eu.kanade.tachiyomi.data.backup.models.BackupSource
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
+import eu.kanade.tachiyomi.data.backup.restore.restorers.AnimeRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.CategoriesRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.ExtensionStoreRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
@@ -53,6 +55,7 @@ class BackupRestorer(
     private val backupDecoder: BackupDecoder,
     private val sourceManager: SourceManager,
     private val stubSourceRepository: StubSourceRepository,
+    private val animeRestorer: AnimeRestorer,
 ) {
 
     @AssistedFactory
@@ -97,7 +100,7 @@ class BackupRestorer(
     }
 
     private suspend fun restoreFromFile(uri: Uri, options: RestoreOptions) {
-        val (entryCount, backup) = backupDecoder.decodeMetadata(uri)
+        val (entryCount, backup, animeEntryCount) = backupDecoder.decodeMetadata(uri)
 
         // Store source mapping for error messages
         val backupMaps = backup.backupSources
@@ -118,6 +121,9 @@ class BackupRestorer(
         }
         if (options.sourceSettings) {
             restoreAmount += 1
+        }
+        if (options.media) {
+            restoreAmount += animeEntryCount
         }
 
         coroutineScope {
@@ -145,6 +151,9 @@ class BackupRestorer(
             }
             if (options.extensionStores) {
                 restoreExtensionStores(backup.backupExtensionStores)
+            }
+            if (options.media) {
+                restoreAnime(uri, backup)
             }
 
             // TODO: optionally trigger online library + tracker update
@@ -214,6 +223,22 @@ class BackupRestorer(
 
                 notifier.showRestoreProgress(chunk.last().title, restoreProgress.load(), restoreAmount, isSync)
             }
+    }
+
+    private fun CoroutineScope.restoreAnime(uri: Uri, backup: Backup) = launch {
+        animeRestorer.restore(
+            entries = backupDecoder.decodeAnimeEntries(uri),
+            backupCategories = backup.backupAnimeCategories,
+            extras = backup.shioriExtras,
+            onError = { anime, e ->
+                val sourceName = backup.backupAnimeSources.find { it.sourceId == anime.source }?.name
+                    ?.takeIf { it.isNotBlank() }
+                    ?: anime.source.toString()
+                errors.add(Date() to "${anime.title} [$sourceName]: ${e.message}")
+            },
+        ) { anime ->
+            notifier.showRestoreProgress(anime.title, restoreProgress.incrementAndFetch(), restoreAmount, isSync)
+        }
     }
 
     private fun CoroutineScope.restoreAppPreferences(

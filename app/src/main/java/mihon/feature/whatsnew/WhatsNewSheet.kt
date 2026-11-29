@@ -11,6 +11,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -32,12 +35,14 @@ import mihon.icons.materialsymbols.rounded.Info
 import mihon.icons.materialsymbols.rounded.LocalFireDepartment
 import mihon.icons.materialsymbols.rounded.LocalLibrary
 import mihon.icons.materialsymbols.rounded.Mobile
+import mihon.icons.materialsymbols.rounded.Movie
 import mihon.icons.materialsymbols.rounded.Person
 import mihon.icons.materialsymbols.rounded.Photo
 import mihon.icons.materialsymbols.rounded.Public
 import mihon.icons.materialsymbols.rounded.RocketLaunch
 import mihon.icons.materialsymbols.rounded.Schedule
 import mihon.icons.materialsymbols.rounded.Share
+import mihon.icons.materialsymbols.rounded.SmartDisplay
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.GroupedDivider
@@ -187,6 +192,20 @@ private val notesByVersion: List<Pair<Int, List<Highlight>>> = listOf(
             MR.strings.whats_new_49_zoom_out,
         ),
     ),
+    MEDIA_SHOWCASE_VERSION to listOf(
+        Highlight(
+            MaterialSymbols.Rounded.SmartDisplay,
+            Color(0xFFFF2D55),
+            MR.strings.whats_new_50_media_title,
+            MR.strings.whats_new_50_media,
+        ),
+        Highlight(
+            MaterialSymbols.Rounded.Movie,
+            Color(0xFFAF52DE),
+            MR.strings.whats_new_50_modes_title,
+            MR.strings.whats_new_50_modes,
+        ),
+    ),
 )
 
 /** The notes to show: every release after [sinceVersion] (so a skipped update isn't missed), else the latest. */
@@ -201,6 +220,24 @@ fun shouldShowWhatsNew(seenVersion: Int, currentVersion: Int, onboarded: Boolean
 @Composable
 fun WhatsNewSheet(sinceVersion: Int = 0, onDismissRequest: () -> Unit) {
     val versions = whatsNewVersions(sinceVersion)
+    // The media release opens with its showcase; older notes, if any, follow it.
+    var showcase by rememberSaveable { mutableStateOf(MEDIA_SHOWCASE_VERSION in versions) }
+    val listed = versions - MEDIA_SHOWCASE_VERSION
+    if (showcase) {
+        AdaptiveSheet(onDismissRequest = onDismissRequest) {
+            MediaShowcase(
+                onFinish = { if (listed.isEmpty()) onDismissRequest() else showcase = false },
+                finishLabel = if (listed.isEmpty()) MR.strings.whats_new_done else MR.strings.media_showcase_next,
+            )
+        }
+        return
+    }
+    if (listed.isEmpty()) return
+    WhatsNewList(listed, onDismissRequest)
+}
+
+@Composable
+private fun WhatsNewList(versions: List<Int>, onDismissRequest: () -> Unit) {
     val graph = LocalContext.current.appGraph
     val library = graph.libraryPreferences
     val habits = graph.habitsPreferences
@@ -273,6 +310,12 @@ fun WhatsNewSheet(sinceVersion: Int = 0, onDismissRequest: () -> Unit) {
                                 MR.strings.pref_details_more_like_this_english,
                                 MaterialSymbols.Rounded.Public,
                                 Color(0xFF5856D6),
+                            )
+                            WhatsNewSwitch.Media -> PreferenceSwitch(
+                                graph.mediaPreferences.enabled,
+                                MR.strings.pref_media_enabled,
+                                MaterialSymbols.Rounded.SmartDisplay,
+                                Color(0xFFFF2D55),
                             )
                         }
                     }

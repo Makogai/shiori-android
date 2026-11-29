@@ -1,0 +1,235 @@
+package eu.kanade.tachiyomi.ui.player
+
+import android.content.Context
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import mihon.feature.media.core.MediaStream
+import mihon.feature.media.core.StreamContainer
+import okhttp3.OkHttpClient
+
+/**
+ * Media3 ExoPlayer behind [PlayerEngine]: HLS, MP4 and MKV, one data source per stream so its headers go on every
+ * playlist, segment and key request. Subtitles are drawn by our own overlay, so the text renderer is disabled.
+ */
+@OptIn(UnstableApi::class)
+class ExoEngine(
+    private val context: Context,
+    private val client: OkHttpClient,
+) : PlayerEngine {
+
+    val player: ExoPlayer = ExoPlayer.Builder(context)
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build(),
+            true,
+        )
+        .setHandleAudioBecomingNoisy(true)
+        .setSeekBackIncrementMs(10_000)
+        .setSeekForwardIncrementMs(10_000)
+        .build()
+        .apply {
+            trackSelectionParameters = trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .build()
+        }
+
+    override val supportsMkv: Boolean = true
+
+    override var listener: ((EngineEvent) -> Unit)? = null
+
+    private var readySent = false
+
+    private var metadata: MediaMetadata = MediaMetadata.EMPTY
+
+    override fun describe(title: String, subtitle: String?, artworkUrl: String?) {
+        metadata = MediaMetadata.Builder()
+            .setTitle(subtitle ?: title)
+            .setArtist(title)
+            .setDisplayTitle(subtitle ?: title)
+            .apply { artworkUrl?.let { setArtworkUri(android.net.Uri.parse(it)) } }
+            .build()
+    }
+
+    private val playerListener = object : Player.Listener {
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            when (playbackState) {
+                Player.STATE_READY -> {
+                    listener?.invoke(EngineEvent.Buffering(false))
+                    if (!readySent) {
+                        readySent = true
+                        listener?.invoke(EngineEvent.Ready)
+                    }
+                }
+                Player.STATE_BUFFERING -> listener?.invoke(EngineEvent.Buffering(true))
+                Player.STATE_ENDED -> listener?.invoke(EngineEvent.Ended)
+                Player.STATE_IDLE -> Unit
+            }
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            listener?.invoke(EngineEvent.PlayingChanged(isPlaying))
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            listener?.invoke(EngineEvent.Error(describe(error)))
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            listener?.invoke(trackEvent(tracks))
+        }
+
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            if (videoSize.width > 0 && videoSize.height > 0) {
+                val width = (videoSize.width * videoSize.pixelWidthHeightRatio).toInt()
+                listener?.invoke(EngineEvent.VideoSize(width, videoSize.height))
+            }
+        }
+    }
+
+    init {
+        player.addListener(playerListener)
+    }
+
+    override fun load(stream: MediaStream, startPositionMs: Long) {
+        readySent = false
+        val factory = streamDataSourceFactory(context, client, stream)
+        val item = MediaItem.Builder()
+            .setUri(stream.url)
+            .setMediaMetadata(metadata)
+            .apply {
+                when (stream.container) {
+                    StreamContainer.HLS -> setMimeType(MimeTypes.APPLICATION_M3U8)
+                    StreamContainer.MKV -> setMimeType(MimeTypes.VIDEO_MATROSKA)
+                    StreamContainer.MP4 -> setMimeType(MimeTypes.VIDEO_MP4)
+                    StreamContainer.UNKNOWN -> Unit
+                }
+            }
+            .build()
+        val source: MediaSource = if (stream.container == StreamContainer.HLS) {
+            HlsMediaSource.Factory(factory).setAllowChunklessPreparation(true).createMediaSource(item)
+        } else {
+            ProgressiveMediaSource.Factory(factory).createMediaSource(item)
+        }
+        // A fresh source starts on Auto with the default audio.
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .build()
+        player.setMediaSource(source, startPositionMs.coerceAtLeast(0))
+        player.prepare()
+        player.playWhenReady = true
+    }
+
+    override fun play() {
+        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+        player.play()
+    }
+
+    override fun pause() = player.pause()
+
+    override fun seekTo(positionMs: Long) = player.seekTo(positionMs.coerceAtLeast(0))
+
+    override fun setSpeed(speed: Float) = player.setPlaybackSpeed(speed)
+
+    override fun selectQuality(height: Int?) {
+        val builder = player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+        if (height != null) {
+            player.currentTracks.groups
+                .filter { it.type == C.TRACK_TYPE_VIDEO }
+                .firstNotNullOfOrNull { group ->
+                    (0 until group.length)
+                        .filter { group.isTrackSupported(it) && group.getTrackFormat(it).height == height }
+                        .maxByOrNull { group.getTrackFormat(it).bitrate }
+                        ?.let { TrackSelectionOverride(group.mediaTrackGroup, it) }
+                }
+                ?.let { builder.setOverrideForType(it) }
+        }
+        player.trackSelectionParameters = builder.build()
+    }
+
+    override fun selectAudio(id: String?) {
+        val builder = player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+        if (id != null) {
+            player.currentTracks.groups.forEachIndexed { groupIndex, group ->
+                if (group.type != C.TRACK_TYPE_AUDIO) return@forEachIndexed
+                for (track in 0 until group.length) {
+                    if (audioId(groupIndex, track) == id) {
+                        builder.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, track))
+                    }
+                }
+            }
+        }
+        player.trackSelectionParameters = builder.build()
+    }
+
+    override fun position(): PlayerPosition = PlayerPosition(
+        positionMs = player.currentPosition,
+        durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0,
+        bufferedMs = player.bufferedPosition,
+    )
+
+    override fun isPlaying(): Boolean = player.isPlaying
+
+    override fun stop() = player.stop()
+
+    override fun release() {
+        player.removeListener(playerListener)
+        player.release()
+    }
+
+    private fun trackEvent(tracks: Tracks): EngineEvent.Tracks {
+        val heights = sortedSetOf<Int>(compareByDescending { it })
+        val bitrates = mutableMapOf<Int, Int>()
+        val audio = mutableListOf<AudioOption>()
+        var selectedAudio: String? = null
+        tracks.groups.forEachIndexed { groupIndex, group ->
+            for (track in 0 until group.length) {
+                if (!group.isTrackSupported(track)) continue
+                val format = group.getTrackFormat(track)
+                when (group.type) {
+                    C.TRACK_TYPE_VIDEO -> if (format.height > 0) {
+                        heights += format.height
+                        bitrates[format.height] = maxOf(bitrates[format.height] ?: 0, format.bitrate)
+                    }
+                    C.TRACK_TYPE_AUDIO -> {
+                        val id = audioId(groupIndex, track)
+                        val label = format.label
+                            ?: format.language?.let { mihon.feature.media.core.MediaLanguage.displayName(it) }
+                            ?: "Track ${audio.size + 1}"
+                        audio += AudioOption(id, label, format.language)
+                        if (group.isTrackSelected(track)) selectedAudio = id
+                    }
+                }
+            }
+        }
+        val qualities = heights.map { QualityOption(it, "${it}p", bitrates[it] ?: 0) }
+        return EngineEvent.Tracks(qualities, audio, selectedAudio)
+    }
+
+    private fun audioId(group: Int, track: Int) = "$group:$track"
+
+    private fun describe(error: PlaybackException): String {
+        val cause = error.cause
+        val http = cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
+        return when {
+            http != null -> "HTTP ${http.responseCode}"
+            else -> error.errorCodeName
+        }
+    }
+}

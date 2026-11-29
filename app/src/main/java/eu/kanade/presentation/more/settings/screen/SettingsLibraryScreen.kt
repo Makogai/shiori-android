@@ -22,6 +22,7 @@ import eu.kanade.tachiyomi.data.library.LibraryUpdateWorker
 import eu.kanade.tachiyomi.ui.category.CategoryScreen
 import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
+import mihon.feature.media.ui.ManageModesSheet
 import mihon.feature.sourcehealth.SourceHealthScreen
 import mihon.feature.sourcehealth.SourceHealthWorker
 import mihon.feature.updatepreview.UpdatePreviewScreen
@@ -56,6 +57,7 @@ object SettingsLibraryScreen : SearchableSettings {
         val allCategories by getCategories.subscribe().collectAsState(initial = emptyList())
 
         return listOf(
+            getMediaGroup(),
             getCategoriesGroup(LocalNavigator.currentOrThrow, allCategories, libraryPreferences),
             getGlobalUpdateGroup(allCategories, libraryPreferences),
             getSourceHealthGroup(LocalNavigator.currentOrThrow),
@@ -246,6 +248,29 @@ object SettingsLibraryScreen : SearchableSettings {
                     title = stringResource(MR.strings.source_health),
                     onClick = { navigator.push(SourceHealthScreen()) },
                 ),
+            ),
+        )
+    }
+
+    @Composable
+    private fun getMediaGroup(): Preference.PreferenceGroup {
+        val context = LocalContext.current
+        val mediaPreferences = remember { context.appGraph.mediaPreferences }
+        val enabled by mediaPreferences.enabled.collectAsState()
+        var manageModes by remember { mutableStateOf(false) }
+        if (manageModes) ManageModesSheet(onDismissRequest = { manageModes = false })
+        return Preference.PreferenceGroup(
+            title = stringResource(MR.strings.pref_media_enabled),
+            preferenceItems = listOfNotNull(
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = mediaPreferences.enabled,
+                    title = stringResource(MR.strings.pref_media_enabled),
+                    subtitle = stringResource(MR.strings.pref_media_enabled_summary),
+                ),
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(MR.strings.media_manage_modes_title),
+                    onClick = { manageModes = true },
+                ).takeIf { enabled },
             ),
         )
     }

@@ -9,6 +9,7 @@ import dev.zacsweers.metro.AssistedInject
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.backup.BackupFileValidator
 import eu.kanade.tachiyomi.data.backup.BackupWriter
+import eu.kanade.tachiyomi.data.backup.create.creators.AnimeBackupCreator
 import eu.kanade.tachiyomi.data.backup.create.creators.CategoriesBackupCreator
 import eu.kanade.tachiyomi.data.backup.create.creators.ExtensionStoresBackupCreator
 import eu.kanade.tachiyomi.data.backup.create.creators.MangaBackupCreator
@@ -55,6 +56,7 @@ class BackupCreator(
     private val extensionStoresBackupCreator: ExtensionStoresBackupCreator,
     private val sourcesBackupCreator: SourcesBackupCreator,
     private val backupFileValidator: BackupFileValidator,
+    private val animeBackupCreator: AnimeBackupCreator,
 ) {
     @AssistedFactory
     fun interface Factory {
@@ -100,6 +102,13 @@ class BackupCreator(
                         writer.writeEntry(manga)
                         sourceIds += manga.source
                     }
+                    val animeSourceIds = mutableSetOf<Long>()
+                    if (options.media) {
+                        animeBackupCreator(options).collect { anime ->
+                            writer.writeAnimeEntry(anime)
+                            animeSourceIds += anime.source
+                        }
+                    }
                     writer.writeMetadata(
                         Backup(
                             backupManga = emptyList(),
@@ -108,7 +117,9 @@ class BackupCreator(
                             backupPreferences = backupAppPreferences(options),
                             backupExtensionStores = backupExtensionStores(options),
                             backupSourcePreferences = backupSourcePreferences(options),
-                        ),
+                        ).apply {
+                            if (options.media) animeBackupCreator.fillMetadata(this, animeSourceIds, options)
+                        },
                     )
                     if (writer.isEmpty) {
                         throw IllegalStateException(context.stringResource(MR.strings.empty_backup_error))

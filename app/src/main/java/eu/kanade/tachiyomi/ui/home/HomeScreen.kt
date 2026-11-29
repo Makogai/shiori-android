@@ -63,6 +63,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
+import mihon.feature.media.ui.MediaModeRailSegment
 import soup.compose.material.motion.animation.materialFadeThroughIn
 import soup.compose.material.motion.animation.materialFadeThroughOut
 import tachiyomi.i18n.MR
@@ -112,6 +113,9 @@ object HomeScreen : Screen() {
                         ),
                         navigationItemVerticalArrangement = Arrangement.Center,
                         navigationItems = {
+                            val mediaEnabled by LocalContext.current.appGraph.mediaPreferences.enabled
+                                .collectAsState()
+                            if (mediaEnabled) MediaModeRailSegment()
                             TABS.fastForEach { NavigationRailTab(it) }
                         },
                     ) {

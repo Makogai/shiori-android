@@ -33,4 +33,10 @@ class WhatsNewSwitchesTest {
         val all = switchesByVersion.values.flatten()
         all.distinct() shouldBe all
     }
+
+    @Test
+    fun `the media release offers the Anime, Movies and TV switch`() {
+        whatsNewSwitches(listOf(50)) shouldBe listOf(WhatsNewSwitch.Media)
+        switchesByVersion[MEDIA_SHOWCASE_VERSION] shouldBe listOf(WhatsNewSwitch.Media)
+    }
 }

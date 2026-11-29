@@ -1,0 +1,116 @@
+{
+  "routes": [
+    {
+      "url": "https://hianime.fm/search?keyword=frieren",
+      "file": "fixtures/hianime-search-frieren.html"
+    },
+    {
+      "url": "https://hianime.fm/frieren-beyond-journeys-end-481",
+      "file": "fixtures/hianime-frieren-beyond-journeys-end-481.html"
+    },
+    {
+      "url": "https://hianime.fm/api/theme/episode/list/481",
+      "file": "fixtures/hianime-list-481.json"
+    },
+    {
+      "url": "https://hianime.fm/api/theme/episode/servers?episodeId=9227",
+      "file": "fixtures/hianime-episode-servers-9227.json"
+    },
+    {
+      "url": "https://kitsu.io/api/edge/mappings?filter%5BexternalSite%5D=myanimelist/anime&filter%5BexternalId%5D=52991&include=item",
+      "file": "fixtures/kitsu-edge-mappings-myanimelist-anime-52.json"
+    },
+    {
+      "url": "https://kitsu.io/api/edge/anime/46474/episodes?page%5Blimit%5D=20&page%5Boffset%5D=20",
+      "file": "fixtures/kitsu-46474-episodes-20-20.json"
+    },
+    {
+      "url": "https://kitsu.io/api/edge/anime/46474/episodes?page%5Blimit%5D=20&page%5Boffset%5D=0",
+      "file": "fixtures/kitsu-46474-episodes-20-0.json"
+    },
+    {
+      "url": "https://zokoanime.video/stream/mal/52991/1/sub",
+      "file": "fixtures/zokoanime-1-sub.html"
+    },
+    {
+      "url": "https://hls.dramahot.top/p/scxqicy/55ejtphmn9/e38a115ezb/dnfinmtr3wdbax/master.m3u8?v=c5c3295f89&k=143901",
+      "file": "fixtures/hls-dnfinmtr3wdbax-master-m3u8-c5c3295f89-143901.m3u8"
+    }
+  ],
+  "media": [
+    {
+      "name": "search finds Frieren",
+      "call": "search",
+      "args": [
+        "frieren"
+      ],
+      "expect": {
+        "minResults": 1,
+        "firstTitleMatches": "^Frieren"
+      }
+    },
+    {
+      "name": "detail lists every episode with the MAL id",
+      "call": "getDetail",
+      "args": [
+        "frieren-beyond-journeys-end-481"
+      ],
+      "expect": {
+        "titleMatches": "Frieren",
+        "hasEpisodes": true,
+        "malId": 52991,
+        "count": 28,
+        "monotonic": true,
+        "paths": {
+          "episodes.0.url": "hianime://sub/9227/1",
+          "episodes.0.thumbnail": {
+            "contains": "media.kitsu"
+          }
+        }
+      }
+    },
+    {
+      "name": "episodes in order",
+      "call": "getEpisodes",
+      "args": [
+        "frieren-beyond-journeys-end-481"
+      ],
+      "expect": {
+        "count": 28,
+        "monotonic": true
+      }
+    },
+    {
+      "name": "episode 1 plays from Zoko as HLS with renditions",
+      "call": "getVideoSources",
+      "args": [
+        "hianime://sub/9227/1"
+      ],
+      "expect": {
+        "minResults": 4,
+        "someHls": true,
+        "headersHaveReferer": true,
+        "subtitleLangs": [
+          "en"
+        ],
+        "paths": {
+          "0.quality": "auto",
+          "1.quality": "1080p"
+        }
+      }
+    },
+    {
+      "name": "a bad episode URL fails clearly",
+      "call": "getVideoSources",
+      "args": [
+        "hianime://sub/abc/1"
+      ],
+      "expect": {
+        "error": "no episode id"
+      }
+    }
+  ],
+  "mediaLive": {
+    "query": "frieren"
+  }
+}

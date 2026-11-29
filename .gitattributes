@@ -26,5 +26,12 @@
 # Repacked native dependency
 *.aar binary
 
+# Debug player clip
+*.mp4 binary
+
 # Saved site responses for the JS source tests, kept byte for byte
 app/src/test/resources/jssources/** -text
+
+# Shared player fixtures (also in the iOS repo): byte for byte, so CRLF, BOM, Windows-1252 and UTF-16
+# samples survive checkout
+docs/media-fixtures/** -text

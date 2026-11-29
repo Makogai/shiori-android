@@ -16,6 +16,8 @@ import eu.kanade.presentation.util.Tab
 import eu.kanade.tachiyomi.ui.history.HistoryTab
 import eu.kanade.tachiyomi.ui.updates.UpdatesTab
 import kotlinx.coroutines.flow.MutableStateFlow
+import mihon.feature.media.ui.MediaTabHost
+import mihon.feature.media.ui.recents.MediaRecentsScreen
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.roundedfilled.Schedule
 import tachiyomi.i18n.MR
@@ -53,6 +55,17 @@ data object RecentsTab : Tab {
 
     @Composable
     override fun Content() {
+        MediaTabHost(
+            manga = { MangaContent() },
+            media = { mode ->
+                val current by segment.collectAsState()
+                MediaRecentsScreen(mode, current == Segment.Updates) { segment.value = Segment.entries[it] }
+            },
+        )
+    }
+
+    @Composable
+    private fun MangaContent() {
         val current by segment.collectAsState()
         val stateHolder = rememberSaveableStateHolder()
         val header = RecentsHeader(

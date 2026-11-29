@@ -12,4 +12,10 @@ data class Backup(
     @ProtoNumber(104) var backupPreferences: List<BackupPreference> = emptyList(),
     @ProtoNumber(105) var backupSourcePreferences: List<BackupSourcePreferences> = emptyList(),
     @ProtoNumber(106) var backupExtensionStores: List<BackupExtensionStore> = emptyList(),
+    // Shiori media, in Aniyomi's fields so Aniyomi restores it; written only when there is media
+    @ProtoNumber(500) var isLegacy: Boolean? = null,
+    @ProtoNumber(501) var backupAnime: List<BackupAnime> = emptyList(),
+    @ProtoNumber(502) var backupAnimeCategories: List<BackupCategory> = emptyList(),
+    @ProtoNumber(503) var backupAnimeSources: List<BackupAnimeSource> = emptyList(),
+    @ProtoNumber(7700) var shioriExtras: ShioriExtras? = null,
 )

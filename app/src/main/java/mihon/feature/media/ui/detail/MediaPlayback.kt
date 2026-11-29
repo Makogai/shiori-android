@@ -1,0 +1,103 @@
+package mihon.feature.media.ui.detail
+
+import eu.kanade.tachiyomi.ui.player.PlaybackSession
+import eu.kanade.tachiyomi.ui.player.PlayerEpisode
+import eu.kanade.tachiyomi.ui.player.PlayerMediaKind
+import mihon.feature.media.core.MediaStream
+import mihon.feature.media.core.StreamKind
+import mihon.feature.media.ui.library.MediaLibraryGrouping
+import shiori.domain.media.model.Media
+import shiori.domain.media.model.MediaEpisode
+import shiori.domain.media.model.MediaKind
+import shiori.domain.media.repository.MediaEpisodeRepository
+
+/** Turns stored episodes into a [PlaybackSession] whose hooks write the media database. */
+object MediaPlayback {
+
+    fun playerKind(kind: MediaKind): PlayerMediaKind = when (kind) {
+        MediaKind.TV -> PlayerMediaKind.TV
+        MediaKind.MOVIE -> PlayerMediaKind.MOVIE
+        MediaKind.ANIME, MediaKind.OTHER -> PlayerMediaKind.ANIME
+    }
+
+    fun playerEpisode(episode: MediaEpisode, fallbackStill: String? = null): PlayerEpisode = PlayerEpisode(
+        id = episode.id.toString(),
+        number = episode.episodeNumber,
+        title = episode.name.takeIf { it.isNotBlank() },
+        still = episode.previewUrl ?: fallbackStill,
+        season = episode.seasonNumber.takeIf { it > 0 }?.toInt(),
+        filler = episode.filler,
+        positionMs = episode.positionMs,
+        durationMs = episode.durationMs,
+        seen = episode.seen,
+    )
+
+    /** [requested] if given, else where the user left off, else the first episode. */
+    fun startEpisode(ordered: List<MediaEpisode>, requested: Long? = null): MediaEpisode? =
+        ordered.firstOrNull { it.id == requested }
+            ?: MediaLibraryGrouping.resumeEpisode(ordered)
+            ?: ordered.firstOrNull { !it.seen }
+            ?: ordered.firstOrNull()
+
+    fun streamKind(category: String?): StreamKind? = when (category) {
+        "sub" -> StreamKind.SUB
+        "dub" -> StreamKind.DUB
+        else -> null
+    }
+
+    /**
+     * @param resolve the source's `getVideoSources(episodeUrl, {category})`.
+     * @param chosen a stream picked in the source picker; it is tried first for the start episode.
+     * @param onStreamChosen remembers the label and kind the user ends up on for this title.
+     */
+    fun session(
+        media: Media,
+        episodes: List<MediaEpisode>,
+        startEpisodeId: Long?,
+        repository: MediaEpisodeRepository,
+        resolve: suspend (episodeUrl: String, category: String?) -> List<MediaStream>,
+        category: String?,
+        rememberedLabel: String?,
+        malId: Int?,
+        incognito: Boolean,
+        chosen: MediaStream? = null,
+        onStreamChosen: (MediaStream) -> Unit = {},
+        now: () -> Long = System::currentTimeMillis,
+    ): PlaybackSession {
+        val ordered = MediaLibraryGrouping.ordered(episodes)
+        val start = startEpisode(ordered, startEpisodeId) ?: error("No episodes")
+        val urls = ordered.associate { it.id.toString() to it.url }
+        // Progress writes after the watched threshold must not clear `seen` again.
+        val watched = ordered.filter { it.seen }.mapTo(mutableSetOf()) { it.id.toString() }
+        val positions = ordered.associate { it.id.toString() to (it.positionMs to it.durationMs) }.toMutableMap()
+        var pinned = chosen
+        return PlaybackSession(
+            mediaId = media.id.toString(),
+            title = media.title,
+            kind = playerKind(media.kind),
+            episodes = ordered.map { playerEpisode(it, media.backgroundUrl) },
+            startEpisodeId = start.id.toString(),
+            resolve = { episode ->
+                val streams = resolve(urls.getValue(episode.id), category)
+                val first = pinned?.takeIf { episode.id == start.id.toString() }
+                pinned = null
+                if (first == null) streams else listOf(first) + streams.filterNot { it.url == first.url }
+            },
+            onProgress = { episode, position, duration ->
+                positions[episode.id] = position to duration
+                repository.updateProgress(episode.id.toLong(), episode.id in watched, position, duration)
+            },
+            onWatched = { episode ->
+                watched += episode.id
+                val (position, duration) = positions[episode.id] ?: (episode.positionMs to episode.durationMs)
+                repository.updateProgress(episode.id.toLong(), true, position, duration)
+            },
+            onHistory = { episode -> repository.upsertHistory(episode.id.toLong(), now(), 0) },
+            onStreamChosen = { _, stream -> onStreamChosen(stream) },
+            malId = malId,
+            preferredKind = streamKind(category),
+            rememberedLabel = rememberedLabel?.takeIf { it.isNotBlank() },
+            incognito = incognito,
+        )
+    }
+}

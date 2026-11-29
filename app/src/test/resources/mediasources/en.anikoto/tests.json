@@ -1,0 +1,137 @@
+{
+  "routes": [
+    {
+      "url": "https://anikototv.bz/filter?keyword=frieren&page=1",
+      "file": "fixtures/anikototv-filter-frieren-1.html"
+    },
+    {
+      "url": "https://anikototv.bz/watch/frieren-beyond-journey-s-end-c6fbj",
+      "file": "fixtures/anikototv-watch-frieren-beyond-journey-s-end-c6fbj.html"
+    },
+    {
+      "url": "https://anikototv.bz/ajax/episode/list/6351",
+      "file": "fixtures/anikototv-list-6351.json"
+    },
+    {
+      "url": "https://anikototv.bz/ajax/server/list?servers=SURLazJ4RWpBcGxGNjJ5d0NVaG9PWEcrQ0ZONGdYMDB6WkYxSHBZSUFXb3ZHTjBlYXNSWXdtS0RaY0hwbmVPZWZXczRRcndIeVZJWHpkLzhnRGhYVjRiN1ZKdjJFYmxMQmF5Q3FhYThJYnBZcXlkZTZGYlF0SmRiWktHemVhc1U4cTFBRUNXSlZJaW5DRkFhR0g4WVI4ZVNRbTJLZC9aR2d6eVJ5OWtOTUlFPQ",
+      "file": "fixtures/anikototv-server-list-SURLazJ4RWpBcGxGNjJ5.json"
+    },
+    {
+      "url": "https://anikototv.bz/ajax/server?get=MTF1dkFtaW9BRTZPbzJJRElFZUZrNHVJWFRVWWRWdU5JYnhuaU95bVRYS2pmZjdDQ05KZUtaYzIrTlZPZWFybWlpeWxuaEp4ZllUdFU4OVdIMWFwTWhiM0Q4V2Y4NTBSN014d0lLQm1ZbXJleExET3pDTEJZTEpINEhsUmxkR0s3d01CZkZhSmhMT3Z4d2ZYaG4rckUwWFRRQVRMZDNNOVNpbGJaa0tHdUFzPQ",
+      "file": "fixtures/anikototv-ajax-server-MTF1dkFtaW9BRTZPbzJJ.json"
+    },
+    {
+      "url": "https://vidtube.site/stream/s-2/107257/sub",
+      "file": "fixtures/vidtube-107257-sub.html"
+    },
+    {
+      "url": "https://vidtube.site/stream/getSources?id=13461&type=sub",
+      "file": "fixtures/vidtube-stream-getSources-13461-sub.json"
+    },
+    {
+      "url": "https://anikototv.bz/ajax/server/list?servers=megaplay-only",
+      "file": "fixtures/server-list-megaplay-only.json"
+    },
+    {
+      "url": "https://anikototv.bz/ajax/server?get=MTF1dkFtaW9BRTZPbzJJRElFZUZrOWdjeldjOERLaWNMMXFNbVB3WUJqOGdCT1JkdmlSZzZXQUg2ZjhSZ2RuMGNhV0ZQdXo3V2ZneVhsbGhvdWxsTS9jU2lLV1JyUlUzNHN6VkFZQ3hkZ0d3SGlPdWhKWXJ4UmJSb3NOUHdYUURzVVlraXBybHVyaVRTd0Zjb1F0a2g1SXQzc3IvWC9janhIUTI4aTRKZWZGalZ1UkEyY2ZGUGgwM051MHdxelhs",
+      "file": "fixtures/anikototv-ajax-server-hd1.json"
+    },
+    {
+      "url": "https://megaplay.buzz/stream/s-2/107257/sub?s=tcdn",
+      "file": "fixtures/megaplay-embed.html"
+    },
+    {
+      "url": "https://megaplay.buzz/stream/getSourcesNew?id=13461&type=sub",
+      "file": "fixtures/megaplay-getSourcesNew.json"
+    }
+  ],
+  "media": [
+    {
+      "name": "search finds Frieren",
+      "call": "search",
+      "args": [
+        "frieren"
+      ],
+      "expect": {
+        "minResults": 1,
+        "firstTitleMatches": "^Frieren"
+      }
+    },
+    {
+      "name": "detail lists every episode with the MAL id",
+      "call": "getDetail",
+      "args": [
+        "frieren-beyond-journey-s-end-c6fbj"
+      ],
+      "expect": {
+        "titleMatches": "Frieren",
+        "hasEpisodes": true,
+        "malId": 52991,
+        "count": 28,
+        "monotonic": true
+      }
+    },
+    {
+      "name": "episodes in order",
+      "call": "getEpisodes",
+      "args": [
+        "frieren-beyond-journey-s-end-c6fbj"
+      ],
+      "expect": {
+        "count": 28,
+        "monotonic": true
+      }
+    },
+    {
+      "name": "episode 1 plays from VidPlay with nine subtitle languages",
+      "call": "getVideoSources",
+      "args": [
+        "anikoto://sub/SURLazJ4RWpBcGxGNjJ5d0NVaG9PWEcrQ0ZONGdYMDB6WkYxSHBZSUFXb3ZHTjBlYXNSWXdtS0RaY0hwbmVPZWZXczRRcndIeVZJWHpkLzhnRGhYVjRiN1ZKdjJFYmxMQmF5Q3FhYThJYnBZcXlkZTZGYlF0SmRiWktHemVhc1U4cTFBRUNXSlZJaW5DRkFhR0g4WVI4ZVNRbTJLZC9aR2d6eVJ5OWtOTUlFPQ/10/1"
+      ],
+      "expect": {
+        "minResults": 1,
+        "someHls": true,
+        "headersHaveReferer": true,
+        "subtitleLangs": [
+          "English",
+          "Arabic",
+          "Spanish"
+        ]
+      }
+    },
+    {
+      "name": "MegaPlay's encrypted sources decrypt through the host's AES",
+      "call": "getVideoSources",
+      "args": [
+        "anikoto://sub/megaplay-only/10/1"
+      ],
+      "expect": {
+        "minResults": 1,
+        "someHls": true,
+        "headersHaveReferer": true,
+        "subtitleLangs": [
+          "English"
+        ],
+        "paths": {
+          "0.url": {
+            "contains": "master.m3u8"
+          },
+          "0.headers.Referer": "https://megaplay.buzz/"
+        }
+      }
+    },
+    {
+      "name": "an episode without server ids fails clearly",
+      "call": "getVideoSources",
+      "args": [
+        "anikoto://sub//10/1"
+      ],
+      "expect": {
+        "error": "no server ids"
+      }
+    }
+  ],
+  "mediaLive": {
+    "query": "frieren"
+  }
+}

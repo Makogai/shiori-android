@@ -1,0 +1,152 @@
+package mihon.feature.media.ui.browse
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import cafe.adriel.voyager.navigator.LocalNavigator
+import cafe.adriel.voyager.navigator.currentOrThrow
+import coil3.compose.AsyncImage
+import eu.kanade.presentation.components.AppBar
+import eu.kanade.presentation.components.tabRootScrollBehavior
+import eu.kanade.tachiyomi.ui.main.MainActivity
+import mihon.app.di.appGraph
+import mihon.feature.media.runtime.InstalledMediaSource
+import mihon.feature.media.ui.MediaChips
+import mihon.feature.media.ui.MediaMode
+import mihon.feature.media.ui.UnverifiedBadge
+import mihon.feature.media.ui.extensions.MediaExtensionsScreen
+import mihon.feature.media.ui.extensions.MediaSourceGroups
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.Hub
+import mihon.icons.materialsymbols.rounded.SmartDisplay
+import mihon.icons.materialsymbols.rounded.Storage
+import mihon.icons.materialsymbols.roundedfilled.Extension
+import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.GroupedDivider
+import tachiyomi.presentation.core.components.GroupedRow
+import tachiyomi.presentation.core.components.material.Scaffold
+import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.screens.EmptyScreen
+import tachiyomi.presentation.core.screens.EmptyScreenAction
+import tachiyomi.presentation.core.screens.LoadingScreen
+import tachiyomi.presentation.core.theme.GroupedSection
+
+/** The Browse tab in a media mode: installed media sources (Anime) or the Stremio placeholder (Movies & TV). */
+@Composable
+fun MediaBrowseScreen(mode: MediaMode) {
+    val navigator = LocalNavigator.currentOrThrow
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { (context as? MainActivity)?.ready = true }
+
+    Scaffold(
+        topBarScrollBehavior = tabRootScrollBehavior(),
+        topBar = { scrollBehavior ->
+            AppBar(
+                title = stringResource(MR.strings.browse),
+                largeTitle = true,
+                scrollBehavior = scrollBehavior,
+                actions = {
+                    IconButton(onClick = { navigator.push(MediaExtensionsScreen()) }) {
+                        Icon(
+                            MaterialSymbols.RoundedFilled.Extension,
+                            contentDescription = stringResource(MR.strings.media_extensions_title),
+                        )
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        if (mode == MediaMode.MOVIES_TV) {
+            EmptyScreen(
+                message = stringResource(MR.strings.media_stremio_coming),
+                description = stringResource(MR.strings.media_stremio_coming_description),
+                icon = MaterialSymbols.Rounded.Hub,
+                modifier = Modifier.padding(padding),
+            )
+        } else {
+            MediaSourcesList(Modifier.padding(padding)) { navigator.push(MediaExtensionsScreen()) }
+        }
+    }
+}
+
+@Composable
+private fun MediaSourcesList(modifier: Modifier, onGetSources: () -> Unit) {
+    val navigator = LocalNavigator.currentOrThrow
+    val manager = LocalContext.current.appGraph.mediaSourceManager
+    val installed by manager.installed.collectAsState()
+    val repos by manager.repositories.collectAsState()
+    val loaded = installed ?: run {
+        LoadingScreen(modifier)
+        return
+    }
+    if (loaded.isEmpty()) {
+        EmptyScreen(
+            message = stringResource(MR.strings.media_sources_empty),
+            description = stringResource(MR.strings.media_sources_empty_description),
+            icon = MaterialSymbols.Rounded.SmartDisplay,
+            modifier = modifier,
+            actions = listOf(
+                EmptyScreenAction(MR.strings.media_action_get_sources, MaterialSymbols.Rounded.Storage, onGetSources),
+            ),
+        )
+        return
+    }
+    val groups = MediaSourceGroups.group(loaded.values.toList(), repos, stringResource(MR.strings.media_our_sources))
+    LazyColumn(modifier = modifier.fillMaxSize()) {
+        groups.forEach { group ->
+            item(key = group.title) {
+                GroupedSection(header = group.title) {
+                    group.sources.forEachIndexed { index, source ->
+                        if (index > 0) GroupedDivider()
+                        SourceRow(source) { navigator.push(MediaSourceScreen(source.id)) }
+                    }
+                }
+            }
+        }
+        item { Spacer(Modifier.padding(bottom = 24.dp)) }
+    }
+}
+
+@Composable
+private fun SourceRow(source: InstalledMediaSource, onClick: () -> Unit) {
+    GroupedRow(
+        title = source.entry.name,
+        subtitle = listOfNotNull(source.entry.lang.uppercase().ifBlank { null }, source.entry.version)
+            .joinToString(" · "),
+        trailing = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                MediaChips(source.entry.type)
+                if (!source.verified) UnverifiedBadge(stringResource(MR.strings.media_unverified))
+            }
+        },
+        onClick = onClick,
+    )
+}
+
+/** The source's icon, for headers. */
+@Composable
+fun MediaSourceIcon(source: InstalledMediaSource?, modifier: Modifier = Modifier) {
+    AsyncImage(
+        model = source?.icon ?: source?.entry?.iconUrl,
+        contentDescription = null,
+        modifier = modifier
+            .size(28.dp)
+            .clip(RoundedCornerShape(7.dp)),
+    )
+}

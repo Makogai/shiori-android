@@ -1,7 +1,9 @@
 package eu.kanade.tachiyomi.data.backup
 
 import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.backup.models.BackupAnime
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
+import eu.kanade.tachiyomi.data.backup.models.LegacyAnimeBackup
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.protobuf.ProtoBuf
@@ -28,6 +30,14 @@ class BackupWriter(
         isEmpty = false
     }
 
+    fun writeAnimeEntry(entry: BackupAnime) {
+        val bytes = parser.encodeToByteArray(BackupAnime.serializer(), entry)
+        sink.writeVarint(ANIME_ENTRY_TAG)
+        sink.writeVarint(bytes.size.toLong())
+        sink.write(bytes)
+        isEmpty = false
+    }
+
     /**
      * Writes the other fields after the entries, as [metadata] without entries of its own.
      */
@@ -49,14 +59,32 @@ class BackupReader(
     private val parser: ProtoBuf,
 ) {
     private val metadata = Buffer()
+    private var hasLegacyAnimeSources = false
     private var entryLength = NO_ENTRY
 
     /**
-     * Moves to the next entry, which [readEntry] or [skipEntry] then consumes.
+     * Moves to the next manga entry, which [readEntry] or [skipEntry] then consumes. Anime entries are skipped.
      *
      * @return false once the input is exhausted.
      */
     fun nextEntry(): Boolean {
+        while (true) {
+            when (nextEntryKind()) {
+                EntryKind.MANGA -> return true
+                EntryKind.ANIME -> skipEntry()
+                null -> return false
+            }
+        }
+    }
+
+    /**
+     * Moves to the next manga or anime entry, which [readEntry], [readAnimeEntry] or [skipEntry] then consumes.
+     * Anime entries are never set aside for [readMetadata]. Anime in Aniyomi's old layout (field 3) count too:
+     * nothing else writes that field.
+     *
+     * @return null once the input is exhausted.
+     */
+    fun nextEntryKind(): EntryKind? {
         check(entryLength == NO_ENTRY)
         while (!source.exhausted()) {
             val tag = source.readVarint()
@@ -64,11 +92,12 @@ class BackupReader(
             val wireType = (tag and 0x7).toInt()
             if (fieldNumber == 0L) throw IOException("Invalid field number 0")
 
-            if (tag == ENTRY_TAG) {
+            if (tag == ENTRY_TAG || tag == ANIME_ENTRY_TAG || tag == LEGACY_ANIME_ENTRY_TAG) {
                 entryLength = source.readLength()
-                return true
+                return if (tag == ENTRY_TAG) EntryKind.MANGA else EntryKind.ANIME
             }
 
+            if (tag == LEGACY_ANIME_SOURCES_TAG) hasLegacyAnimeSources = true
             metadata.writeVarint(tag)
             when (wireType) {
                 WIRE_TYPE_VARINT -> metadata.writeVarint(source.readVarint())
@@ -82,7 +111,7 @@ class BackupReader(
                 else -> throw IOException("Unsupported wire type $wireType")
             }
         }
-        return false
+        return null
     }
 
     fun readEntry(): BackupManga = readEntry(BackupManga.serializer())
@@ -95,18 +124,31 @@ class BackupReader(
         return decode(deserializer, bytes)
     }
 
+    fun readAnimeEntry(): BackupAnime = readEntry(BackupAnime.serializer())
+
     fun skipEntry() {
         source.skip(takeEntryLength())
     }
 
     /**
-     * Skips the remaining entries and decodes everything else as a [Backup] without entries.
+     * Skips the remaining entries and decodes everything else as a [Backup] without manga or anime entries. The
+     * anime categories and sources of Aniyomi's old layout are put in front of the current ones unless the backup
+     * says it isn't legacy.
      */
     fun readMetadata(): Backup {
         if (entryLength != NO_ENTRY) skipEntry()
-        while (nextEntry()) skipEntry()
-        return decode(Backup.serializer(), metadata.readByteArray())
+        while (nextEntryKind() != null) skipEntry()
+        val bytes = metadata.readByteArray()
+        return decode(Backup.serializer(), bytes).apply {
+            // Aniyomi's own test: the old layout has anime sources at 103
+            if (isLegacy == false || !hasLegacyAnimeSources) return@apply
+            val legacy = decode(LegacyAnimeBackup.serializer(), bytes)
+            backupAnimeCategories = legacy.backupAnimeCategories + backupAnimeCategories
+            backupAnimeSources = legacy.backupAnimeSources + backupAnimeSources
+        }
     }
+
+    enum class EntryKind { MANGA, ANIME }
 
     private fun takeEntryLength(): Long {
         check(entryLength != NO_ENTRY)
@@ -154,5 +196,12 @@ private const val WIRE_TYPE_FIXED32 = 5
 
 // Backup.backupManga is field 1, and each entry is length-delimited
 private const val ENTRY_TAG = 1L shl 3 or WIRE_TYPE_LENGTH_DELIMITED.toLong()
+
+// Backup.backupAnime, Aniyomi's field 501
+private const val ANIME_ENTRY_TAG = 501L shl 3 or WIRE_TYPE_LENGTH_DELIMITED.toLong()
+
+// The anime of Aniyomi's old layout
+private const val LEGACY_ANIME_ENTRY_TAG = 3L shl 3 or WIRE_TYPE_LENGTH_DELIMITED.toLong()
+private const val LEGACY_ANIME_SOURCES_TAG = 103L shl 3 or WIRE_TYPE_LENGTH_DELIMITED.toLong()
 
 private const val NO_ENTRY = -1L

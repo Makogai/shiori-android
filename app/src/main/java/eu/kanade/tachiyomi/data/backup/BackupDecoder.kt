@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.backup.models.BackupAnime
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -29,11 +30,15 @@ class BackupDecoder(
         return read(uri) { reader ->
             orInvalid {
                 var entryCount = 0
-                while (reader.nextEntry()) {
+                var animeEntryCount = 0
+                while (true) {
+                    when (reader.nextEntryKind() ?: break) {
+                        BackupReader.EntryKind.MANGA -> entryCount++
+                        BackupReader.EntryKind.ANIME -> animeEntryCount++
+                    }
                     reader.skipEntry()
-                    entryCount++
                 }
-                Metadata(entryCount, reader.readMetadata())
+                Metadata(entryCount, reader.readMetadata(), animeEntryCount)
             }
         }
     }
@@ -50,6 +55,49 @@ class BackupDecoder(
                 entryCount++
             }
             Metadata(entryCount, orInvalid { reader.readMetadata() })
+        }
+    }
+
+    /**
+     * Like [decodeMetadata] with an entry class, also handing each anime entry to [onAnime] decoded as [anime].
+     */
+    fun <T, A> decodeMetadata(
+        uri: Uri,
+        entry: DeserializationStrategy<T>,
+        anime: DeserializationStrategy<A>,
+        onAnime: (A) -> Unit,
+        onEntry: (T) -> Unit,
+    ): Metadata {
+        return read(uri) { reader ->
+            var entryCount = 0
+            var animeEntryCount = 0
+            while (true) {
+                when (orInvalid { reader.nextEntryKind() } ?: break) {
+                    BackupReader.EntryKind.MANGA -> {
+                        onEntry(orInvalid { reader.readEntry(entry) })
+                        entryCount++
+                    }
+                    BackupReader.EntryKind.ANIME -> {
+                        onAnime(orInvalid { reader.readEntry(anime) })
+                        animeEntryCount++
+                    }
+                }
+            }
+            Metadata(entryCount, orInvalid { reader.readMetadata() }, animeEntryCount)
+        }
+    }
+
+    /**
+     * Decode the anime entries of a potentially-gzipped backup one at a time.
+     */
+    fun decodeAnimeEntries(uri: Uri): Flow<BackupAnime> = flow {
+        read(uri) { reader ->
+            while (true) {
+                when (orInvalid { reader.nextEntryKind() } ?: break) {
+                    BackupReader.EntryKind.ANIME -> emit(orInvalid { reader.readAnimeEntry() })
+                    BackupReader.EntryKind.MANGA -> orInvalid { reader.skipEntry() }
+                }
+            }
         }
     }
 
@@ -96,6 +144,7 @@ class BackupDecoder(
     data class Metadata(
         val entryCount: Int,
         val backup: Backup,
+        val animeEntryCount: Int = 0,
     )
 
     companion object {

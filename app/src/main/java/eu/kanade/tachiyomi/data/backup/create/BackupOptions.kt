@@ -14,6 +14,9 @@ data class BackupOptions(
     val extensionStores: Boolean = true,
     val sourceSettings: Boolean = true,
     val privateSettings: Boolean = false,
+    val media: Boolean = true,
+    // Every episode, not only those with progress, a bookmark or history
+    val fullEpisodeLists: Boolean = false,
 ) {
 
     fun asBooleanArray() = booleanArrayOf(
@@ -27,6 +30,8 @@ data class BackupOptions(
         extensionStores,
         sourceSettings,
         privateSettings,
+        media,
+        fullEpisodeLists,
     )
 
     fun canCreate() = libraryEntries || categories || appSettings || extensionStores || sourceSettings
@@ -104,6 +109,9 @@ data class BackupOptions(
             extensionStores = array[7],
             sourceSettings = array[8],
             privateSettings = array[9],
+            // Work queued by an older version has no media flags
+            media = array.getOrElse(10) { true },
+            fullEpisodeLists = array.getOrElse(11) { false },
         )
     }
 

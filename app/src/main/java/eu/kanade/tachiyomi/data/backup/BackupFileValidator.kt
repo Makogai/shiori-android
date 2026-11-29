@@ -2,7 +2,9 @@ package eu.kanade.tachiyomi.data.backup
 
 import android.net.Uri
 import dev.zacsweers.metro.Inject
+import eu.kanade.tachiyomi.data.backup.models.BackupAnimeTracking
 import eu.kanade.tachiyomi.data.backup.models.BackupTracking
+import eu.kanade.tachiyomi.data.backup.models.MediaBackupFields
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
@@ -23,7 +25,12 @@ class BackupFileValidator(
     suspend fun validate(uri: Uri): Results {
         val trackerIds = mutableSetOf<Int>()
         val backup = try {
-            backupDecoder.decodeMetadata(uri, TrackedManga.serializer()) { manga ->
+            backupDecoder.decodeMetadata(
+                uri,
+                TrackedManga.serializer(),
+                TrackedAnime.serializer(),
+                onAnime = { anime -> anime.tracking.mapTo(trackerIds) { it.syncId } },
+            ) { manga ->
                 manga.tracking.mapTo(trackerIds) { it.syncId }
             }.backup
         } catch (e: Exception) {
@@ -62,5 +69,10 @@ class BackupFileValidator(
     @Serializable
     private class TrackedManga(
         @ProtoNumber(18) val tracking: List<BackupTracking> = emptyList(),
+    )
+
+    @Serializable
+    private class TrackedAnime(
+        @ProtoNumber(MediaBackupFields.ANIME_TRACKING) val tracking: List<BackupAnimeTracking> = emptyList(),
     )
 }

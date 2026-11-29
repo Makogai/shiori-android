@@ -1,0 +1,142 @@
+package mihon.feature.media.ui.detail
+
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import mihon.feature.media.runtime.MediaDetail
+import mihon.feature.media.runtime.MediaSourceInfo
+import shiori.domain.media.model.Media
+import shiori.domain.media.model.MediaEpisode
+import shiori.domain.media.model.MediaExternalId
+import shiori.domain.media.model.MediaKind
+import shiori.domain.media.repository.MediaEpisodeRepository
+import shiori.domain.media.repository.MediaRepository
+import mihon.feature.media.runtime.MediaEpisode as RemoteEpisode
+
+/** Writes what a source returned into the media database, keeping the user's progress. */
+@Inject
+@SingleIn(AppScope::class)
+class MediaSync(
+    private val mediaRepository: MediaRepository,
+    private val episodeRepository: MediaEpisodeRepository,
+) {
+
+    /**
+     * Inserts or refreshes the entry and its episodes. [favorite] null keeps the stored value.
+     * @return the stored entry.
+     */
+    suspend fun store(
+        sourceId: Long,
+        url: String,
+        detail: MediaDetail,
+        info: MediaSourceInfo?,
+        episodes: List<RemoteEpisode>,
+        favorite: Boolean? = null,
+        now: Long = System.currentTimeMillis(),
+    ): Media {
+        val existing = mediaRepository.getByUrlAndSourceId(url, sourceId)
+        val base = existing ?: Media.create(sourceId, url, detail.item.title.ifBlank { url })
+        val updated = base.copy(
+            kind = kindOf(info, detail.item.type),
+            title = detail.item.title.ifBlank { base.title },
+            description = detail.description ?: base.description,
+            genre = detail.genres.ifEmpty { detail.item.genres }.ifEmpty { base.genre },
+            thumbnailUrl = detail.item.cover ?: base.thumbnailUrl,
+            backgroundUrl = detail.raw.string("banner") ?: detail.raw.string("backdrop") ?: base.backgroundUrl,
+            year = detail.item.year ?: base.year,
+            favorite = favorite ?: base.favorite,
+            dateAdded = if (favorite == true && !base.favorite) now else base.dateAdded,
+            initialized = true,
+            lastUpdate = now,
+        )
+        val media = if (existing == null) {
+            updated.copy(id = mediaRepository.insert(updated))
+        } else {
+            mediaRepository.update(updated)
+            updated
+        }
+        syncEpisodes(media.id, episodes, now)
+        listOfNotNull(
+            detail.malId?.let { "mal" to it.toString() },
+            detail.anilistId?.let { "anilist" to it.toString() },
+            detail.tmdbId?.let { "tmdb" to it.toString() },
+        ).forEach { (provider, id) -> mediaRepository.upsertExternalId(MediaExternalId(media.id, provider, id)) }
+        return media
+    }
+
+    suspend fun syncEpisodes(mediaId: Long, remote: List<RemoteEpisode>, now: Long = System.currentTimeMillis()) {
+        val stored = episodeRepository.getByMediaId(mediaId)
+        val diff = diff(mediaId, stored, remote, now)
+        if (diff.inserts.isNotEmpty()) episodeRepository.insert(diff.inserts)
+        diff.updates.forEach { episodeRepository.update(it) }
+    }
+
+    data class Diff(val inserts: List<MediaEpisode>, val updates: List<MediaEpisode>)
+
+    companion object {
+
+        /** New episodes by URL and refreshed metadata for known ones; progress is never touched. */
+        fun diff(mediaId: Long, stored: List<MediaEpisode>, remote: List<RemoteEpisode>, now: Long): Diff {
+            val byUrl = stored.associateBy { it.url }
+            val inserts = mutableListOf<MediaEpisode>()
+            val updates = mutableListOf<MediaEpisode>()
+            remote.distinctBy { it.url }.forEachIndexed { index, episode ->
+                val fresh = fromRemote(mediaId, episode, index, now)
+                val known = byUrl[episode.url]
+                if (known == null) {
+                    inserts += fresh
+                } else {
+                    val merged = known.copy(
+                        name = fresh.name,
+                        episodeNumber = fresh.episodeNumber,
+                        seasonNumber = fresh.seasonNumber,
+                        sourceOrder = fresh.sourceOrder,
+                        filler = fresh.filler || known.filler,
+                        previewUrl = fresh.previewUrl ?: known.previewUrl,
+                        durationMs = known.durationMs.takeIf { it > 0 } ?: fresh.durationMs,
+                    )
+                    if (merged != known) updates += merged
+                }
+            }
+            return Diff(inserts, updates)
+        }
+
+        fun fromRemote(mediaId: Long, episode: RemoteEpisode, index: Int, now: Long) =
+            MediaEpisode.create(episode.url, episode.title.orEmpty()).copy(
+                mediaId = mediaId,
+                episodeNumber = episode.number,
+                seasonNumber = seasonOf(episode) ?: -1.0,
+                sourceOrder = index.toLong(),
+                dateFetch = now,
+                filler = isFiller(episode),
+                durationMs = durationMsOf(episode),
+                previewUrl = episode.thumbnail,
+            )
+
+        fun seasonOf(episode: RemoteEpisode): Double? = (episode.raw["season"] as? JsonPrimitive)?.doubleOrNull
+
+        fun isFiller(episode: RemoteEpisode): Boolean =
+            (episode.raw["filler"] as? JsonPrimitive)?.booleanOrNull
+                ?: (episode.raw["isFiller"] as? JsonPrimitive)?.booleanOrNull
+                ?: false
+
+        /** `duration` in seconds (or milliseconds when it is clearly too large for seconds). */
+        fun durationMsOf(episode: RemoteEpisode): Long {
+            val value = (episode.raw["duration"] as? JsonPrimitive)?.doubleOrNull ?: return 0
+            return if (value > 100_000) value.toLong() else (value * 1000).toLong()
+        }
+
+        /** Anime sources make anime; anything else is a show unless the item says it is a movie. */
+        fun kindOf(info: MediaSourceInfo?, itemType: String?): MediaKind {
+            val types = info?.type.orEmpty().map { it.lowercase() }
+            if (types.isEmpty() || "anime" in types) return MediaKind.ANIME
+            return if (itemType?.lowercase() == "movie") MediaKind.MOVIE else MediaKind.TV
+        }
+    }
+}
+
+internal fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content

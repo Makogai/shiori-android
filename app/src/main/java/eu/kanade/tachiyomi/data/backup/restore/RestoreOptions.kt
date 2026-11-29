@@ -9,6 +9,7 @@ data class RestoreOptions(
     val appSettings: Boolean = true,
     val extensionStores: Boolean = true,
     val sourceSettings: Boolean = true,
+    val media: Boolean = true,
 ) {
 
     fun asBooleanArray() = booleanArrayOf(
@@ -17,6 +18,7 @@ data class RestoreOptions(
         appSettings,
         extensionStores,
         sourceSettings,
+        media,
     )
 
     fun canRestore() = libraryEntries || categories || appSettings || extensionStores || sourceSettings
@@ -56,6 +58,8 @@ data class RestoreOptions(
             appSettings = array[2],
             extensionStores = array[3],
             sourceSettings = array[4],
+            // Work queued by an older version has no media flag
+            media = array.getOrElse(5) { true },
         )
     }
 

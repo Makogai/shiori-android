@@ -1,0 +1,129 @@
+package mihon.feature.media.ui.library
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.binding
+import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import mihon.feature.media.ui.MediaPreferences
+import shiori.domain.media.model.Media
+import shiori.domain.media.model.MediaCategory
+import shiori.domain.media.repository.MediaCategoryRepository
+import shiori.domain.media.repository.MediaEpisodeRepository
+import shiori.domain.media.repository.MediaRepository
+import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.i18n.MR
+
+@Inject
+@ViewModelKey
+@ContributesIntoMap(AppScope::class, binding = binding<ViewModel>())
+class MediaLibraryViewModel(
+    private val context: Context,
+    private val mediaRepository: MediaRepository,
+    private val episodeRepository: MediaEpisodeRepository,
+    private val categoryRepository: MediaCategoryRepository,
+    private val preferences: MediaPreferences,
+) : ViewModel() {
+
+    data class State(
+        val loading: Boolean = true,
+        val entries: List<MediaLibraryEntry> = emptyList(),
+        val categories: List<MediaCategory> = emptyList(),
+        val statusCategories: Map<WatchStatus, Long> = emptyMap(),
+    )
+
+    private val _state = MutableStateFlow(State())
+    val state: StateFlow<State> = _state.asStateFlow()
+
+    private val refreshes = MutableStateFlow(0)
+    private val seedLock = Mutex()
+
+    init {
+        viewModelScope.launch {
+            seedCategories()
+            combine(mediaRepository.getFavoritesAsFlow(), refreshes) { favorites, _ -> favorites }
+                .collect { favorites -> load(favorites) }
+        }
+    }
+
+    /** Re-reads progress, which the player writes without touching the favourites query. */
+    fun refresh() = refreshes.update { it + 1 }
+
+    private suspend fun load(favorites: List<Media>) {
+        val ids = favorites.map { it.id }
+        val episodes = episodeRepository.getByMediaIds(ids)
+        val history = episodeRepository.getHistoryByMediaIds(ids)
+        val categories = categoryRepository.getAll()
+        val assigned = categoryRepository.getByMediaIds(ids)
+        val entries = favorites.map { media ->
+            MediaLibraryGrouping.entry(
+                media = media,
+                episodes = episodes[media.id].orEmpty(),
+                history = history[media.id].orEmpty(),
+                categoryIds = assigned[media.id].orEmpty().map { it.id },
+            )
+        }
+        _state.value = State(
+            loading = false,
+            entries = entries,
+            categories = categories,
+            statusCategories = MediaLibraryGrouping.parseStatusCategories(preferences.statusCategories.get()),
+        )
+    }
+
+    /** The five status categories, once; the user may rename or reorder them later like any other. */
+    private suspend fun seedCategories() = seedLock.withLock {
+        if (preferences.statusCategories.get().isNotEmpty()) return@withLock
+        val existing = categoryRepository.getAll()
+        val names = mapOf(
+            WatchStatus.WATCHING to MR.strings.media_status_watching,
+            WatchStatus.PLAN_TO_WATCH to MR.strings.media_status_plan_to_watch,
+            WatchStatus.COMPLETED to MR.strings.media_status_completed,
+            WatchStatus.ON_HOLD to MR.strings.media_status_on_hold,
+            WatchStatus.DROPPED to MR.strings.media_status_dropped,
+        )
+        val ids = names.mapValues { (_, res) ->
+            val name = context.stringResource(res)
+            existing.firstOrNull { it.name == name }?.id ?: categoryRepository.insert(name, 0)
+        }
+        preferences.statusCategories.set(MediaLibraryGrouping.formatStatusCategories(ids))
+    }
+
+    fun setCategories(mediaId: Long, categoryIds: List<Long>) {
+        viewModelScope.launch {
+            categoryRepository.setMediaCategories(mediaId, categoryIds)
+            refresh()
+        }
+    }
+
+    fun addCategory(name: String) {
+        viewModelScope.launch {
+            categoryRepository.insert(name.trim(), 0)
+            refresh()
+        }
+    }
+
+    fun removeFromLibrary(media: Media) {
+        viewModelScope.launch { mediaRepository.update(media.copy(favorite = false)) }
+    }
+
+    fun markAllWatched(media: Media, seen: Boolean) {
+        viewModelScope.launch {
+            episodeRepository.getByMediaId(media.id).forEach {
+                episodeRepository.updateProgress(it.id, seen, if (seen) it.positionMs else 0, it.durationMs)
+            }
+            refresh()
+        }
+    }
+}

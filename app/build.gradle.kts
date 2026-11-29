@@ -62,7 +62,7 @@ android {
     defaultConfig {
         applicationId = if (shioriSocial) "app.mihon.friends" else "app.shiori"
 
-        versionCode = 49
+        versionCode = 50
         versionName = "0.21.3"
 
         buildConfigField("boolean", "TELEMETRY_INCLUDED", "${Config.includeTelemetry}")
@@ -261,6 +261,7 @@ dependencies {
     implementation(projects.sourceApi)
     implementation(projects.sourceLocal)
     implementation(projects.data)
+    implementation(projects.dataMedia)
     implementation(projects.domain)
     implementation(projects.presentationCore)
     implementation(projects.presentationWidget)
@@ -366,6 +367,9 @@ dependencies {
     // Logging
     implementation(libs.logcat)
 
+    // Media player (anime and TV)
+    implementation(libs.bundles.media3)
+
     // Shizuku
     implementation(libs.bundles.shizuku)
 
@@ -379,6 +383,9 @@ dependencies {
     // Tests
     testImplementation(libs.bundles.test)
     testRuntimeOnly(libs.junit.platform.launcher)
+    // An in-memory media database for the media backup tests
+    testImplementation(libs.sqldelight.sqliteDriver)
+    testImplementation(libs.sqldelight.async)
 
     // For detecting memory leaks; see https://square.github.io/leakcanary/
     // debugImplementation(libs.leakCanary.android)

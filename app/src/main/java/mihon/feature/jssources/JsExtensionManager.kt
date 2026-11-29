@@ -239,7 +239,7 @@ class JsExtensionManager(
 
     companion object {
         const val DEFAULT_REPOSITORY =
-            "https://raw.githubusercontent.com/Makogai/tachiyomi-ios-extensions/repo/index.json"
+            "https://raw.githubusercontent.com/Makogai/shiori-extensions/repo/index.json"
 
         private const val SCRIPT = "extension.js"
         private const val MANIFEST = "extension.json"

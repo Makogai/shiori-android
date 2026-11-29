@@ -1,0 +1,271 @@
+package mihon.feature.media.ui.detail
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
+import dev.zacsweers.metro.ContributesIntoMap
+import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactory
+import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import mihon.feature.media.core.MediaStream
+import mihon.feature.media.runtime.MediaDetail
+import mihon.feature.media.runtime.MediaOptions
+import mihon.feature.media.runtime.MediaSourceHost
+import mihon.feature.media.runtime.MediaSourceManager
+import mihon.feature.media.ui.MediaPreferences
+import mihon.feature.media.ui.library.MediaLibraryGrouping
+import shiori.domain.media.model.Media
+import shiori.domain.media.model.MediaEpisode
+import shiori.domain.media.model.MediaKind
+import shiori.domain.media.repository.MediaEpisodeRepository
+import shiori.domain.media.repository.MediaRepository
+import mihon.feature.media.runtime.MediaEpisode as RemoteEpisode
+
+/** An episode row: the source's episode with the user's progress once the entry is stored. */
+data class EpisodeRow(
+    val url: String,
+    val number: Double,
+    val season: Double,
+    val title: String?,
+    val still: String?,
+    val durationMs: Long,
+    val positionMs: Long,
+    val seen: Boolean,
+    val filler: Boolean,
+    val id: Long?,
+) {
+    val progress: Float get() = if (durationMs > 0 && !seen) positionMs.toFloat() / durationMs else 0f
+
+    companion object {
+        fun stored(episode: MediaEpisode) = EpisodeRow(
+            url = episode.url,
+            number = episode.episodeNumber,
+            season = episode.seasonNumber,
+            title = episode.name.ifBlank { null },
+            still = episode.previewUrl,
+            durationMs = episode.durationMs,
+            positionMs = episode.positionMs,
+            seen = episode.seen,
+            filler = episode.filler,
+            id = episode.id,
+        )
+
+        fun remote(episode: RemoteEpisode) = EpisodeRow(
+            url = episode.url,
+            number = episode.number,
+            season = MediaSync.seasonOf(episode) ?: -1.0,
+            title = episode.title,
+            still = episode.thumbnail,
+            durationMs = MediaSync.durationMsOf(episode),
+            positionMs = 0,
+            seen = false,
+            filler = MediaSync.isFiller(episode),
+            id = null,
+        )
+    }
+}
+
+@AssistedInject
+class MediaDetailViewModel(
+    @Assisted private val sourceId: Long,
+    @Assisted private val url: String,
+    private val manager: MediaSourceManager,
+    private val mediaRepository: MediaRepository,
+    private val episodeRepository: MediaEpisodeRepository,
+    private val sync: MediaSync,
+    private val launcher: MediaPlaybackLauncher,
+    private val preferences: MediaPreferences,
+) : ViewModel() {
+
+    @AssistedFactory
+    @ManualViewModelAssistedFactoryKey
+    @ContributesIntoMap(AppScope::class)
+    interface Factory : ManualViewModelAssistedFactory {
+        fun create(sourceId: Long, url: String): MediaDetailViewModel
+    }
+
+    data class State(
+        val loading: Boolean = true,
+        val error: Throwable? = null,
+        val detail: MediaDetail? = null,
+        val media: Media? = null,
+        val episodes: List<EpisodeRow> = emptyList(),
+        val season: Double? = null,
+        val category: String? = null,
+        val dubAvailable: Boolean = false,
+        val sourceName: String? = null,
+        val baseUrl: String? = null,
+    ) {
+        val seasons: List<Double> get() = episodes.map { it.season }.filter { it > 0 }.distinct().sorted()
+        val visibleEpisodes: List<EpisodeRow>
+            get() = if (seasons.size > 1 && season != null) episodes.filter { it.season == season } else episodes
+        val favorite: Boolean get() = media?.favorite == true
+        val isMovie: Boolean get() = media?.kind == MediaKind.MOVIE || detail?.item?.type?.lowercase() == "movie"
+
+        /** The episode the floating button plays: where the user left off, else the first unwatched. */
+        val resume: EpisodeRow?
+            get() {
+                val inProgress = episodes.firstOrNull { !it.seen && it.positionMs > 0 }
+                if (inProgress != null) return inProgress
+                val last = episodes.indexOfLast { it.seen }
+                return episodes.drop(last + 1).firstOrNull { !it.seen } ?: episodes.firstOrNull()
+            }
+        val started: Boolean get() = episodes.any { it.seen || it.positionMs > 0 }
+    }
+
+    private val _state = MutableStateFlow(State())
+    val state: StateFlow<State> = _state.asStateFlow()
+
+    private val key = "$sourceId|$url"
+    private val storeLock = Mutex()
+    private var remoteEpisodes: List<RemoteEpisode> = emptyList()
+    private var synced = false
+    private var observeJob: Job? = null
+
+    val host: MediaSourceHost? get() = manager.source(sourceId)
+
+    init {
+        _state.update { it.copy(category = preferences.preferredCategory(key).get().ifBlank { null }) }
+        viewModelScope.launch {
+            mediaRepository.getByUrlAndSourceId(url, sourceId)?.let { observe(it) }
+            load()
+        }
+    }
+
+    fun load() {
+        viewModelScope.launch {
+            _state.update { it.copy(loading = true, error = null) }
+            try {
+                manager.start()
+                val host = manager.source(sourceId) ?: throw MediaSourceMissingException(sourceId)
+                val options = MediaOptions(category = _state.value.category)
+                val detail = host.getDetail(url, options)
+                remoteEpisodes = detail.episodes.ifEmpty {
+                    if ("getEpisodes" in host.description.methods) host.getEpisodes(url, options) else emptyList()
+                }
+                synced = false
+                _state.update { state ->
+                    state.copy(
+                        loading = false,
+                        detail = detail,
+                        sourceName = host.name,
+                        baseUrl = host.info.baseUrl,
+                        dubAvailable = (detail.item.dubCount ?: 0) > 0 ||
+                            (detail.raw["hasDub"] as? JsonPrimitive)?.booleanOrNull == true,
+                        episodes = if (state.media == null) remoteEpisodes.map(EpisodeRow::remote) else state.episodes,
+                    )
+                }
+                // A stored entry gets the source's latest episodes now; others only once the user acts.
+                if (_state.value.media != null) store(null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(loading = false, error = e) }
+            }
+        }
+    }
+
+    private fun observe(media: Media) {
+        _state.update { it.copy(media = media) }
+        if (observeJob != null) return
+        observeJob = viewModelScope.launch {
+            episodeRepository.getByMediaIdAsFlow(media.id).collect { stored ->
+                val rows = MediaLibraryGrouping.ordered(stored).map(EpisodeRow::stored)
+                _state.update { state ->
+                    state.copy(
+                        episodes = rows.ifEmpty { state.episodes },
+                        season = state.season ?: rows.firstOrNull { !it.seen }?.season?.takeIf { it > 0 },
+                    )
+                }
+            }
+        }
+    }
+
+    /** Writes the entry and episodes to the database the first time the user does something with it. */
+    private suspend fun store(favorite: Boolean?): Media = storeLock.withLock {
+        val detail = _state.value.detail ?: throw IllegalStateException("Not loaded")
+        val current = _state.value.media
+        if (current != null && synced && favorite == null) return@withLock current
+        val media = sync.store(sourceId, url, detail, host?.info, remoteEpisodes, favorite)
+        synced = true
+        observe(media)
+        media
+    }
+
+    fun toggleFavorite() {
+        viewModelScope.launch {
+            val media = store(null)
+            val updated = media.copy(
+                favorite = !media.favorite,
+                dateAdded = if (!media.favorite) System.currentTimeMillis() else media.dateAdded,
+            )
+            mediaRepository.update(updated)
+            _state.update { it.copy(media = updated) }
+        }
+    }
+
+    fun setCategory(category: String) {
+        if (category == _state.value.category) return
+        preferences.preferredCategory(key).set(category)
+        _state.update { it.copy(category = category) }
+        load()
+    }
+
+    fun selectSeason(season: Double) = _state.update { it.copy(season = season) }
+
+    fun setWatched(row: EpisodeRow, seen: Boolean) {
+        viewModelScope.launch {
+            store(null)
+            val episode = episodeFor(row) ?: return@launch
+            episodeRepository.updateProgress(episode.id, seen, if (seen) episode.positionMs else 0, episode.durationMs)
+        }
+    }
+
+    fun markPreviousWatched(row: EpisodeRow) {
+        viewModelScope.launch {
+            val media = store(null)
+            val ordered = MediaLibraryGrouping.ordered(episodeRepository.getByMediaId(media.id))
+            val index = ordered.indexOfFirst { it.url == row.url }
+            ordered.take(index.coerceAtLeast(0)).filterNot { it.seen }.forEach {
+                episodeRepository.updateProgress(it.id, true, it.positionMs, it.durationMs)
+            }
+        }
+    }
+
+    private suspend fun episodeFor(row: EpisodeRow): MediaEpisode? {
+        val media = _state.value.media ?: return null
+        return episodeRepository.getByMediaId(media.id).firstOrNull { it.url == row.url }
+    }
+
+    /** Stores the entry and starts the player at [row] (or where the user left off). */
+    suspend fun play(context: Context, row: EpisodeRow?, chosen: MediaStream? = null) {
+        val media = store(null)
+        val episodeId = row?.let { episodeFor(it)?.id }
+        launcher.play(context, media, episodeId, chosen)
+    }
+
+    suspend fun streams(row: EpisodeRow): List<MediaStream> {
+        val media = store(null)
+        val episode = episodeFor(row) ?: throw IllegalStateException("No episode")
+        return launcher.streams(media, episode)
+    }
+
+    fun shareUrl(): String {
+        val base = _state.value.baseUrl?.trimEnd('/')
+        return if (url.startsWith("http") || base == null) url else "$base/${url.trimStart('/')}"
+    }
+}

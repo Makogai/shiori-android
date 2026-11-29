@@ -196,4 +196,8 @@
         <item quantity="one">You haven\'t read it in 1 day</item>
         <item quantity="other">You haven\'t read it in %d days</item>
     </plurals>
+    <plurals name="media_episode_count">
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
+    </plurals>
 </resources>
