@@ -86,7 +86,7 @@ class PlayerViewModelTest {
             settings = settings,
             subtitleFetcher = { _, _ -> subtitleFile },
             skipTimes = { _, _, _ -> skips },
-            openSubtitles = { _, _, _ -> openSubtitles },
+            openSubtitles = { _, _, _, _ -> openSubtitles },
             clock = { dispatcher.scheduler.currentTime },
         ).also { viewModels += it }
     }

@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.data.track.anime.AnimeTrackerApi
 import kotlinx.serialization.Serializable
 import mihon.feature.media.core.EpisodeMapper
 import shiori.domain.media.model.Media
+import shiori.domain.media.model.MediaKind
 import shiori.domain.media.model.MediaTrack
 
 enum class SyncState { SYNCED, SYNCING, QUEUED, FAILED }
@@ -69,7 +70,13 @@ fun interface RetryScheduler {
 }
 
 /** A tracked entry as the chips and sheet show it. */
-data class TrackRow(val track: MediaTrack, val api: AnimeTrackerApi?, val meta: SyncMeta) {
+data class TrackRow(
+    val track: MediaTrack,
+    val api: AnimeTrackerApi?,
+    val meta: SyncMeta,
+    /** The entry's kind: TV progress reads "S1E5", a movie is watched or not. */
+    val kind: MediaKind = MediaKind.ANIME,
+) {
     val status: AnimeStatus? get() = AnimeStatus.from(track.status)
 }
 
@@ -80,7 +87,13 @@ data class TrackBadge(val initial: String, val status: AnimeStatus?, val failed:
 }
 
 /** The tracker is ahead of what was watched here. */
-data class CatchUp(val mediaId: Long, val trackerName: String, val remoteProgress: Int, val episodeIds: List<Long>)
+data class CatchUp(
+    val mediaId: Long,
+    val trackerName: String,
+    val remoteProgress: Int,
+    val episodeIds: List<Long>,
+    val kind: MediaKind = MediaKind.ANIME,
+)
 
 /** A message over the player or the detail page. Undo puts each tracker's previous entry back. */
 data class TrackingNotice(
@@ -91,6 +104,10 @@ data class TrackingNotice(
     val episode: Int?,
     val previous: List<MediaTrack> = emptyList(),
     val pending: List<MediaTrack> = emptyList(),
+    /** How [episode] reads: "Episode 5", "S1E5", or nothing for a movie. */
+    val mediaKind: MediaKind = MediaKind.ANIME,
+    /** A movie rewatch added a play; Undo removes the newest play instead of restoring [previous]. */
+    val playAdded: Boolean = false,
 ) {
     enum class Kind {
         /** "AniList updated · Episode 5 · Undo". */

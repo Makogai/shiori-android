@@ -62,6 +62,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mihon.app.di.appGraph
 import mihon.feature.media.tracking.TrackingUpdateMode
+import mihon.feature.media.tracking.tv.ui.tvTrackingPreferences
 import mihon.feature.tracklibrary.TrackLibraryScreen
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.Help
@@ -158,6 +159,8 @@ object SettingsTrackingScreen : SearchableSettings {
             enhancedTrackerInfo += "\n\n$missingSourcesInfo"
         }
 
+        val tvTracking = tvTrackingPreferences()
+
         return listOfNotNull(
             Preference.PreferenceItem.TextPreference(
                 title = stringResource(MR.strings.track_library_title),
@@ -234,6 +237,7 @@ object SettingsTrackingScreen : SearchableSettings {
                     Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.tracking_info)),
                 ),
             ),
+            tvTracking.takeIf { mediaEnabled },
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.enhanced_services),
                 preferenceItems = (

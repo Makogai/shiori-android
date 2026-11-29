@@ -63,6 +63,39 @@ fun DiscoverHero(
     onAdd: (CatalogMedia) -> Unit,
     onInfo: (CatalogMedia) -> Unit,
 ) {
+    HeroCarousel(
+        items = items.map { media ->
+            HeroItem(
+                art = media.banner ?: media.cover,
+                title = media.title,
+                facts = listOfNotNull(
+                    media.genres.take(2).joinToString(" · ").ifBlank { null },
+                    media.startYear?.toString(),
+                ).joinToString(" · "),
+            )
+        },
+        onWatch = { onWatch(items[it]) },
+        onAdd = { onAdd(items[it]) },
+        onInfo = { onInfo(items[it]) },
+        onOpen = { onInfo(items[it]) },
+    )
+}
+
+/** One hero card: wide [art], a facts line ("Action · Adventure · 2026") and the title. */
+data class HeroItem(val art: String?, val title: String, val facts: String)
+
+/**
+ * The hero carousel (Anime and Movies & TV Discover): 16:10 cards with a peek of the neighbours, a white Watch
+ * capsule and round glass buttons; [onInfo] null leaves the info button out. Advances every 7 s unless dragged.
+ */
+@Composable
+fun HeroCarousel(
+    items: List<HeroItem>,
+    onWatch: (Int) -> Unit,
+    onAdd: (Int) -> Unit,
+    onOpen: (Int) -> Unit,
+    onInfo: ((Int) -> Unit)? = null,
+) {
     if (items.isEmpty()) return
     val pager = rememberPagerState { items.size }
     val dragged by pager.interactionSource.collectIsDraggedAsState()
@@ -78,7 +111,13 @@ fun DiscoverHero(
             pageSpacing = 10.dp,
             modifier = Modifier.padding(top = 8.dp),
         ) { page ->
-            HeroCard(items[page], onWatch, onAdd, onInfo)
+            HeroCard(
+                item = items[page],
+                onWatch = { onWatch(page) },
+                onAdd = { onAdd(page) },
+                onOpen = { onOpen(page) },
+                onInfo = onInfo?.let { { it(page) } },
+            )
         }
         Row(
             Modifier
@@ -109,10 +148,11 @@ fun DiscoverHero(
 
 @Composable
 private fun HeroCard(
-    media: CatalogMedia,
-    onWatch: (CatalogMedia) -> Unit,
-    onAdd: (CatalogMedia) -> Unit,
-    onInfo: (CatalogMedia) -> Unit,
+    item: HeroItem,
+    onWatch: () -> Unit,
+    onAdd: () -> Unit,
+    onOpen: () -> Unit,
+    onInfo: (() -> Unit)?,
 ) {
     val shape = RoundedCornerShape(18.dp)
     Box(
@@ -121,10 +161,10 @@ private fun HeroCard(
             .aspectRatio(HERO_RATIO)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .clickable(role = Role.Button) { onInfo(media) },
+            .clickable(role = Role.Button, onClick = onOpen),
     ) {
         AsyncImage(
-            model = media.banner ?: media.cover,
+            model = item.art,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
@@ -145,20 +185,16 @@ private fun HeroCard(
                 .fillMaxWidth()
                 .padding(16.dp),
         ) {
-            val facts = listOfNotNull(
-                media.genres.take(2).joinToString(" · ").ifBlank { null },
-                media.startYear?.toString(),
-            ).joinToString(" · ")
-            if (facts.isNotEmpty()) {
+            if (item.facts.isNotEmpty()) {
                 Text(
-                    text = facts,
+                    text = item.facts,
                     style = MaterialTheme.typography.labelMedium,
                     color = Color.White.copy(alpha = 0.8f),
                     maxLines = 1,
                 )
             }
             Text(
-                text = media.title,
+                text = item.title,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
@@ -171,7 +207,7 @@ private fun HeroCard(
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(Color.White)
-                        .clickable(role = Role.Button) { onWatch(media) }
+                        .clickable(role = Role.Button, onClick = onWatch)
                         .padding(start = 14.dp, end = 18.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -189,11 +225,11 @@ private fun HeroCard(
                     )
                 }
                 Spacer(Modifier.width(10.dp))
-                GlassButton(MaterialSymbols.Rounded.Add, stringResource(MR.strings.discover_plan_to_watch)) {
-                    onAdd(media)
+                GlassButton(MaterialSymbols.Rounded.Add, stringResource(MR.strings.discover_plan_to_watch), onAdd)
+                if (onInfo != null) {
+                    Spacer(Modifier.width(8.dp))
+                    GlassButton(MaterialSymbols.Rounded.Info, stringResource(MR.strings.discover_info), onInfo)
                 }
-                Spacer(Modifier.width(8.dp))
-                GlassButton(MaterialSymbols.Rounded.Info, stringResource(MR.strings.discover_info)) { onInfo(media) }
             }
         }
     }

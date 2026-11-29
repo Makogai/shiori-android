@@ -31,6 +31,7 @@ import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.util.Screen
 import mihon.feature.media.runtime.MediaRepoEntry
+import mihon.feature.media.stremio.ui.StremioAddonsContent
 import mihon.feature.media.ui.MediaChips
 import mihon.feature.media.ui.UnverifiedBadge
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -52,8 +53,8 @@ import tachiyomi.presentation.core.theme.GroupedSectionHeader
 import tachiyomi.presentation.core.theme.IosColors
 import java.util.Locale
 
-/** Extensions & Add-ons: media sources from every repository, and Stremio add-ons (a later update). */
-class MediaExtensionsScreen : Screen() {
+/** Extensions & Add-ons: media sources from every repository, and Stremio add-ons. */
+class MediaExtensionsScreen(private val initialSegment: Int = 0) : Screen() {
 
     @Composable
     override fun Content() {
@@ -61,7 +62,7 @@ class MediaExtensionsScreen : Screen() {
         val viewModel = metroViewModel<MediaExtensionsViewModel>()
         val state by viewModel.state.collectAsStateWithLifecycle()
         val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
-        var segment by rememberSaveable { mutableIntStateOf(0) }
+        var segment by rememberSaveable { mutableIntStateOf(initialSegment) }
 
         Scaffold(
             topBar = {
@@ -69,11 +70,13 @@ class MediaExtensionsScreen : Screen() {
                     title = stringResource(MR.strings.media_extensions_title),
                     navigateUp = navigator::pop,
                     actions = {
-                        IconButton(onClick = { navigator.push(MediaReposScreen()) }) {
-                            Icon(MaterialSymbols.Rounded.Storage, stringResource(MR.strings.media_repositories))
-                        }
-                        IconButton(onClick = viewModel::refresh, enabled = !refreshing) {
-                            Icon(MaterialSymbols.Rounded.Refresh, stringResource(MR.strings.action_webview_refresh))
+                        if (segment == 0) {
+                            IconButton(onClick = { navigator.push(MediaReposScreen()) }) {
+                                Icon(MaterialSymbols.Rounded.Storage, stringResource(MR.strings.media_repositories))
+                            }
+                            IconButton(onClick = viewModel::refresh, enabled = !refreshing) {
+                                Icon(MaterialSymbols.Rounded.Refresh, stringResource(MR.strings.action_webview_refresh))
+                            }
                         }
                     },
                 )
@@ -91,11 +94,7 @@ class MediaExtensionsScreen : Screen() {
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 )
                 if (segment == 1) {
-                    EmptyScreen(
-                        message = stringResource(MR.strings.media_stremio_coming),
-                        description = stringResource(MR.strings.media_stremio_coming_description),
-                        icon = MaterialSymbols.Rounded.Hub,
-                    )
+                    StremioAddonsContent()
                     return@Column
                 }
                 IosSearchField(

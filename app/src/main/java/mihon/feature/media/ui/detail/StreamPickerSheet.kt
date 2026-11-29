@@ -1,5 +1,6 @@
 package mihon.feature.media.ui.detail
 
+import android.content.Intent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,18 +22,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import eu.kanade.presentation.components.AdaptiveSheet
 import kotlinx.coroutines.CancellationException
 import mihon.feature.media.core.MediaStream
+import mihon.feature.media.core.StreamLink
+import mihon.feature.media.core.StreamOffer
 import mihon.feature.media.ui.mediaErrorMessage
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.ArrowBackIosNew
+import mihon.icons.materialsymbols.automirroredrounded.OpenInNew
 import mihon.icons.materialsymbols.rounded.Hub
+import mihon.icons.materialsymbols.rounded.SmartDisplay
 import mihon.icons.materialsymbols.roundedfilled.PlayArrow
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.GroupedDivider
 import tachiyomi.presentation.core.components.GroupedRow
+import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.theme.GroupedSection
 
@@ -46,31 +53,40 @@ object StreamGroups {
             .map { (label, list) -> Server(label ?: unnamed(++unnamedCount), list) }
     }
 
-    /** "1080p · HLS · SUB · ja". */
+    /** "Release name · HLS · SUB · ja": the source's own line first, when it has one. */
     fun describe(stream: MediaStream): String = listOfNotNull(
-        stream.quality,
-        stream.container.name,
+        stream.detail ?: stream.quality,
+        stream.container.name.takeIf { name ->
+            stream.container != mihon.feature.media.core.StreamContainer.UNKNOWN &&
+                stream.detail?.contains(name, ignoreCase = true) != true
+        },
         stream.kind.raw.uppercase().takeIf { stream.kind != mihon.feature.media.core.StreamKind.UNKNOWN },
         stream.audioLang,
     ).joinToString(" · ")
 }
 
-/** "Where to watch E5": pick a server, then a stream of it. */
+/**
+ * "Where to watch E5": pick a server (for Stremio, an add-on), then a stream of it. Trailers and outside links are
+ * listed under the servers, and hidden torrents get one quiet line.
+ */
 @Composable
 fun StreamPickerSheet(
     episodeTitle: String,
-    load: suspend () -> List<MediaStream>,
+    load: suspend () -> StreamOffer,
     onDismissRequest: () -> Unit,
     onPick: (MediaStream) -> Unit,
 ) {
     val context = LocalContext.current
     var servers by remember { mutableStateOf<List<StreamGroups.Server>?>(null) }
+    var offer by remember { mutableStateOf(StreamOffer.EMPTY) }
     var error by remember { mutableStateOf<String?>(null) }
     var server by remember { mutableStateOf<StreamGroups.Server?>(null) }
 
     LaunchedEffect(Unit) {
         try {
-            servers = StreamGroups.group(load()) { context.stringResource(MR.strings.media_server_n, it) }
+            val loaded = load()
+            offer = loaded
+            servers = StreamGroups.group(loaded.streams) { context.stringResource(MR.strings.media_server_n, it) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -102,22 +118,21 @@ fun StreamPickerSheet(
                 ) {
                     CircularProgressIndicator()
                 }
-                list.isEmpty() -> Text(stringResource(MR.strings.media_no_streams), modifier = Modifier.padding(20.dp))
+                list.isEmpty() && offer.links.isEmpty() -> Column(Modifier.padding(20.dp)) {
+                    Text(stringResource(MR.strings.media_no_streams))
+                    HiddenTorrents(offer.hiddenTorrents, Modifier.padding(top = 8.dp))
+                }
                 else -> AnimatedContent(targetState = server, label = "streamPicker") { selected ->
                     if (selected == null) {
-                        GroupedSection(header = stringResource(MR.strings.media_servers)) {
-                            list.forEachIndexed { index, item ->
-                                if (index > 0) GroupedDivider()
-                                GroupedRow(
-                                    title = item.name,
-                                    subtitle = item.streams.mapNotNull { it.quality }.distinct().joinToString(" · ")
-                                        .ifBlank { null },
-                                    icon = MaterialSymbols.Rounded.Hub,
-                                    onClick = {
-                                        if (item.streams.size == 1) onPick(item.streams.first()) else server = item
-                                    },
-                                )
+                        Column {
+                            if (list.isNotEmpty()) {
+                                ServerList(list, onPick = onPick, onOpen = { server = it })
                             }
+                            StreamLinks(offer.links)
+                            HiddenTorrents(
+                                offer.hiddenTorrents,
+                                Modifier.padding(horizontal = 32.dp, vertical = 12.dp),
+                            )
                         }
                     } else {
                         GroupedSection(header = selected.name) {
@@ -143,4 +158,61 @@ fun StreamPickerSheet(
             }
         }
     }
+}
+
+@Composable
+private fun ServerList(
+    servers: List<StreamGroups.Server>,
+    onPick: (MediaStream) -> Unit,
+    onOpen: (StreamGroups.Server) -> Unit,
+) {
+    GroupedSection(header = stringResource(MR.strings.media_servers)) {
+        servers.forEachIndexed { index, item ->
+            if (index > 0) GroupedDivider()
+            GroupedRow(
+                title = item.name,
+                subtitle = item.streams.mapNotNull { it.quality }.distinct().joinToString(" · ").ifBlank { null },
+                icon = MaterialSymbols.Rounded.Hub,
+                onClick = { if (item.streams.size == 1) onPick(item.streams.first()) else onOpen(item) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun StreamLinks(links: List<StreamLink>) {
+    if (links.isEmpty()) return
+    val context = LocalContext.current
+    GroupedSection(header = stringResource(MR.strings.stremio_links)) {
+        links.forEachIndexed { index, link ->
+            if (index > 0) GroupedDivider()
+            GroupedRow(
+                title = link.title,
+                subtitle = if (link.trailer) {
+                    stringResource(MR.strings.stremio_trailer_youtube, link.source)
+                } else {
+                    stringResource(MR.strings.stremio_opens_outside, link.source)
+                },
+                icon = if (link.trailer) {
+                    MaterialSymbols.Rounded.SmartDisplay
+                } else {
+                    MaterialSymbols.AutoMirroredRounded.OpenInNew
+                },
+                onClick = {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, link.url.toUri())) }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun HiddenTorrents(count: Int, modifier: Modifier = Modifier) {
+    if (count <= 0) return
+    Text(
+        text = pluralStringResource(MR.plurals.stremio_torrents_hidden, count, count),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier,
+    )
 }

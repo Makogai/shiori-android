@@ -31,6 +31,7 @@ import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.DragHandle
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+import tachiyomi.core.common.preference.Preference
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.IosSwitch
 import tachiyomi.presentation.core.i18n.stringResource
@@ -40,9 +41,16 @@ import tachiyomi.presentation.core.util.collectAsState
 
 /** Edit Discover: drag rows into order and switch off the ones you don't want. Saved as you go. */
 @Composable
-fun EditDiscoverSheet(available: List<String>, titles: Map<String, String>, onDismissRequest: () -> Unit) {
-    val preferences = LocalContext.current.appGraph.discoverPreferences
-    val hidden by preferences.hidden.collectAsState()
+fun EditDiscoverSheet(
+    available: List<String>,
+    titles: Map<String, String>,
+    onDismissRequest: () -> Unit,
+    layout: DiscoverLayoutPreferences = LocalContext.current.appGraph.discoverPreferences.let {
+        DiscoverLayoutPreferences(it.order, it.hidden, it::resetLayout)
+    },
+) {
+    val hiddenPreference = layout.hidden
+    val hidden by hiddenPreference.collectAsState()
     val rows = remember { available.toMutableStateList() }
     LaunchedEffect(available) {
         if (rows.toList() != available) {
@@ -53,7 +61,7 @@ fun EditDiscoverSheet(available: List<String>, titles: Map<String, String>, onDi
     val listState = rememberLazyListState()
     val reorderable = rememberReorderableLazyListState(listState) { from, to ->
         rows.add(to.index, rows.removeAt(from.index))
-        preferences.order.set(DiscoverLayout.encode(rows.toList()))
+        layout.order.set(DiscoverLayout.encode(rows.toList()))
     }
 
     AdaptiveSheet(onDismissRequest = onDismissRequest) {
@@ -67,7 +75,7 @@ fun EditDiscoverSheet(available: List<String>, titles: Map<String, String>, onDi
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = preferences::resetLayout) { Text(stringResource(MR.strings.action_reset)) }
+                TextButton(onClick = layout.reset) { Text(stringResource(MR.strings.action_reset)) }
             }
             LazyColumn(
                 state = listState,
@@ -102,7 +110,7 @@ fun EditDiscoverSheet(available: List<String>, titles: Map<String, String>, onDi
                             )
                             IosSwitch(
                                 checked = id !in hidden,
-                                onCheckedChange = { preferences.hidden.set(DiscoverLayout.toggle(hidden, id)) },
+                                onCheckedChange = { hiddenPreference.set(DiscoverLayout.toggle(hidden, id)) },
                             )
                         }
                     }
@@ -112,3 +120,10 @@ fun EditDiscoverSheet(available: List<String>, titles: Map<String, String>, onDi
         }
     }
 }
+
+/** Where a Discover's row order and hidden rows are stored (Anime and Movies & TV keep their own). */
+class DiscoverLayoutPreferences(
+    val order: Preference<String>,
+    val hidden: Preference<Set<String>>,
+    val reset: () -> Unit,
+)

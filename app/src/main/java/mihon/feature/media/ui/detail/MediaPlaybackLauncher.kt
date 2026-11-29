@@ -6,16 +6,21 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.tachiyomi.ui.player.PlayerActivity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.map
 import mihon.feature.media.core.MediaStream
+import mihon.feature.media.core.StreamOffer
 import mihon.feature.media.runtime.MediaOptions
-import mihon.feature.media.runtime.MediaSourceHost
-import mihon.feature.media.runtime.MediaSourceManager
+import mihon.feature.media.stremio.AnimeStremioBridge
 import mihon.feature.media.tracking.MediaTrackingManager
+import mihon.feature.media.tracking.TrackingPlayerHooks
 import mihon.feature.media.tracking.TrackingTexts
 import mihon.feature.media.ui.MediaPreferences
 import shiori.domain.media.model.Media
 import shiori.domain.media.model.MediaEpisode
+import shiori.domain.media.model.MediaKind
 import shiori.domain.media.repository.MediaEpisodeRepository
 import shiori.domain.media.repository.MediaRepository
 
@@ -28,7 +33,8 @@ class MediaSourceMissingException(val sourceId: Long) : Exception("Media source 
 class MediaPlaybackLauncher(
     private val mediaRepository: MediaRepository,
     private val episodeRepository: MediaEpisodeRepository,
-    private val sources: MediaSourceManager,
+    private val providers: MediaProviders,
+    private val showInfo: MediaShowInfo,
     private val preferences: MediaPreferences,
     private val basePreferences: BasePreferences,
     private val tracking: MediaTrackingManager,
@@ -37,19 +43,43 @@ class MediaPlaybackLauncher(
 
     fun mediaKey(media: Media) = "${media.sourceId}|${media.url}"
 
-    private suspend fun host(sourceId: Long): MediaSourceHost {
-        sources.start()
-        return sources.source(sourceId) ?: throw MediaSourceMissingException(sourceId)
+    /**
+     * What the source picker lists for one episode, with the title's sub/dub preference. Anime also gets the streams
+     * of Stremio add-ons that serve anime by Kitsu, MAL or IMDb id, when any is installed.
+     */
+    suspend fun offer(media: Media, episode: MediaEpisode): StreamOffer = coroutineScope {
+        val category = preferences.preferredCategory(mediaKey(media)).get().ifBlank { null }
+        val bridged = async {
+            if (media.kind != MediaKind.ANIME) return@async StreamOffer.EMPTY
+            // Extra streams only: a failing lookup must not cost the source's own list.
+            try {
+                animeAddonOffer(media, episode)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                StreamOffer.EMPTY
+            }
+        }
+        providers.require(media.sourceId).offer(episode.url, MediaOptions(category = category)) + bridged.await()
     }
 
-    /** The streams of one episode for the source picker, with the title's sub/dub preference. */
-    suspend fun streams(media: Media, episode: MediaEpisode): List<MediaStream> {
-        val category = preferences.preferredCategory(mediaKey(media)).get().ifBlank { null }
-        return host(media.sourceId).getVideoSources(episode.url, MediaOptions(category = category))
+    private suspend fun animeAddonOffer(media: Media, episode: MediaEpisode): StreamOffer {
+        val number =
+            episode.episodeNumber.takeIf { it >= 1 && it == Math.floor(it) }?.toInt() ?: return StreamOffer.EMPTY
+        val ids = mediaRepository.getExternalIdsByMediaIds(listOf(media.id))[media.id].orEmpty()
+            .associate { it.provider to it.externalId }
+        val anilist = ids["anilist"]?.toLongOrNull()
+        val mal = ids["mal"]?.toLongOrNull()
+        if (anilist == null && mal == null) return StreamOffer.EMPTY
+        val json = showInfo.aniZipJson(anilist, mal) ?: return StreamOffer.EMPTY
+        val bridge = AnimeStremioBridge.parse(json) ?: return StreamOffer.EMPTY
+        val refs = AnimeStremioBridge.videoRefs(bridge, number, movie = media.kind == MediaKind.MOVIE)
+        if (refs.isEmpty() || !providers.stremio.hasStreams(refs)) return StreamOffer.EMPTY
+        return providers.stremio.offer(refs)
     }
 
     suspend fun play(context: Context, media: Media, episodeId: Long? = null, chosen: MediaStream? = null) {
-        val host = host(media.sourceId)
+        val host = providers.require(media.sourceId)
         val key = mediaKey(media)
         val episodes = episodeRepository.getByMediaId(media.id)
         if (episodes.isEmpty()) throw IllegalStateException("No episodes")
@@ -57,6 +87,7 @@ class MediaPlaybackLauncher(
         val malId = externalIds.firstOrNull { it.provider == "mal" }?.externalId?.toIntOrNull()
         val imdbId = externalIds.firstOrNull { it.provider == "imdb" }?.externalId?.takeIf { it.startsWith("tt") }
         val label = preferences.rememberedLabel(key)
+        val hooks = TrackingPlayerHooks(tracking, media)
         val subtitleLanguage = preferences.subtitleLanguage(key)
         val audioLanguage = preferences.audioLanguage(key)
         val session = MediaPlayback.session(
@@ -78,7 +109,17 @@ class MediaPlaybackLauncher(
                 onSubtitle = subtitleLanguage::set,
                 onAudio = audioLanguage::set,
             ),
-            onEpisodeWatched = { tracking.launch { episodeWatched(media, it.episodeNumber, it.seasonNumber) } },
+            onEpisodeWatched = { hooks.onWatched(it.id.toString(), it.episodeNumber, it.seasonNumber) },
+            onPlayback = { episode, event, position, duration ->
+                hooks.onPlayback(
+                    episode.id.toString(),
+                    episode.episodeNumber,
+                    episode.seasonNumber,
+                    event,
+                    position,
+                    duration,
+                )
+            },
             notices = tracking.notice.map { notice ->
                 notice?.takeIf { it.mediaId == media.id }?.let { TrackingTexts.playerNotice(appContext, it) }
             },

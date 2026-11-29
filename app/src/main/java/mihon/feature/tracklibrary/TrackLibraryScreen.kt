@@ -67,6 +67,7 @@ import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.ui.setting.SettingsScreen
 import mihon.app.di.appGraph
 import mihon.feature.media.tracking.importer.AnimeImportContent
+import mihon.feature.media.tracking.importer.TvImportContent
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.KeyboardArrowDown
 import mihon.icons.materialsymbols.rounded.KeyboardArrowUp
@@ -96,7 +97,8 @@ class TrackLibraryScreen(private val trackerId: Long? = null) : Screen() {
         var confirmAll by remember { mutableStateOf(false) }
         var unlink by remember { mutableStateOf<TrackedRow?>(null) }
         val mediaEnabled by remember { context.appGraph.mediaPreferences.enabled }.collectAsState()
-        var animeScope by rememberSaveable { mutableStateOf(false) }
+        // 0 manga, 1 anime, 2 Movies & TV.
+        var mediaScope by rememberSaveable { mutableStateOf(0) }
 
         LaunchedEffect(Unit) {
             trackerId?.let(viewModel::selectTracker)
@@ -130,14 +132,26 @@ class TrackLibraryScreen(private val trackerId: Long? = null) : Screen() {
                         options = listOf(
                             stringResource(MR.strings.track_library_scope_manga),
                             stringResource(MR.strings.track_library_scope_anime),
+                            stringResource(MR.strings.track_library_scope_tv),
                         ),
-                        selectedIndex = if (animeScope) 1 else 0,
-                        onSelect = { animeScope = it == 1 },
+                        selectedIndex = mediaScope,
+                        onSelect = { mediaScope = it },
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                 }
             }
-            if (mediaEnabled && animeScope) {
+            if (mediaEnabled && mediaScope == 2) {
+                TvImportContent(
+                    contentPadding = PaddingValues(
+                        top = padding.calculateTopPadding(),
+                        bottom = padding.calculateBottomPadding() + 24.dp,
+                    ),
+                    header = scopePicker,
+                    onOpenSettings = { navigator.push(SettingsScreen(SettingsScreen.Destination.Tracking)) },
+                )
+                return@Scaffold
+            }
+            if (mediaEnabled && mediaScope == 1) {
                 AnimeImportContent(
                     contentPadding = PaddingValues(
                         top = padding.calculateTopPadding(),

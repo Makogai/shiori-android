@@ -15,7 +15,13 @@ data class MediaUpdateItem(val media: Media, val episode: MediaEpisode)
 enum class UpdateBucket { TODAY, YESTERDAY, THIS_WEEK }
 
 /** "E12 in 2d 4h" for a library title with an AniList id. */
-data class UpcomingItem(val media: Media, val episode: Int, val airingAtMs: Long)
+data class UpcomingItem(
+    val media: Media,
+    val episode: Int,
+    val airingAtMs: Long,
+    /** "S2E3" for a show whose next episode comes from Trakt progress; null shows "E12". */
+    val label: String? = null,
+)
 
 /**
  * New-episode rules shared by the update job, Updates and the library badges. Every episode stored by the first sync

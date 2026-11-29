@@ -4,7 +4,8 @@ import kotlin.math.abs
 
 /**
  * [rememberedLabel] is the stream label the user last picked for this title, [quality] a preferred height in pixels,
- * [supportsMkv] whether the playback engine can open MKV.
+ * [supportsMkv] whether the playback engine can open MKV, [bingeGroup] the group of the stream the previous episode
+ * played (Stremio's `behaviorHints.bingeGroup`).
  */
 data class StreamPreferences(
     val kind: StreamKind? = null,
@@ -12,6 +13,7 @@ data class StreamPreferences(
     val rememberedLabel: String? = null,
     val quality: Int? = null,
     val supportsMkv: Boolean,
+    val bingeGroup: String? = null,
 )
 
 data class RankedStream(
@@ -20,7 +22,8 @@ data class RankedStream(
 )
 
 /**
- * Orders streams for autoplay and failover. Keys, most important first: engine support, remembered label, preferred
+ * Orders streams for autoplay and failover. Keys, most important first: engine support, same binge group as the
+ * previous episode, remembered label, preferred
  * kind, preferred audio language, quality, container (HLS, MP4, MKV, unknown), then source order.
  */
 object StreamRanker {
@@ -57,6 +60,7 @@ object StreamRanker {
 
     internal fun sortKey(stream: MediaStream, prefs: StreamPreferences): List<Int> {
         val supported = isSupported(stream.container, prefs.supportsMkv)
+        val sameGroup = prefs.bingeGroup != null && stream.bingeGroup == prefs.bingeGroup
         val remembered = prefs.rememberedLabel != null && stream.label == prefs.rememberedLabel
         val kind = prefs.kind != null && stream.kind == prefs.kind
         val lang = prefs.audioLang != null && MediaLanguage.matches(stream.audioLang, prefs.audioLang)
@@ -66,7 +70,7 @@ object StreamRanker {
             StreamContainer.MKV -> 2
             StreamContainer.UNKNOWN -> 3
         }
-        return listOf(supported.rank(), remembered.rank(), kind.rank(), lang.rank()) +
+        return listOf(supported.rank(), sameGroup.rank(), remembered.rank(), kind.rank(), lang.rank()) +
             qualityKey(stream.quality, prefs.quality) + containerRank
     }
 

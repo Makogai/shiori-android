@@ -22,6 +22,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
 import mihon.core.metro.AppCoroutineScope
 import mihon.feature.media.core.EpisodeMapper
+import mihon.feature.media.tracking.tv.TvTrackers
 import mihon.feature.ratings.PersonalRatings
 import okhttp3.Request
 import shiori.domain.media.model.Media
@@ -197,10 +198,17 @@ object MediaTrackingBindings {
         personalRatings: PersonalRatings,
         network: NetworkHelper,
         json: Json,
+        tvTrackers: TvTrackers,
         @AppCoroutineScope scope: CoroutineScope,
     ): MediaTrackingManager = MediaTrackingManager(
         trackers = {
-            listOf(trackerManager.aniList.animeApi, trackerManager.myAnimeList.animeApi, trackerManager.kitsu.animeApi)
+            listOf(
+                trackerManager.aniList.animeApi,
+                trackerManager.myAnimeList.animeApi,
+                trackerManager.kitsu.animeApi,
+                tvTrackers.trakt,
+                tvTrackers.simkl,
+            )
         },
         tracks = tracks,
         mediaRepository = mediaRepository,

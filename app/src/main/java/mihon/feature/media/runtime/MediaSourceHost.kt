@@ -24,10 +24,10 @@ class MediaSourceHost internal constructor(
     private val settings: MediaSettingsStore,
     private val callTimeoutMs: Long,
     private val videoSourcesTimeoutMs: Long,
-) : Closeable {
+) : Closeable, MediaProvider {
 
-    val info: MediaSourceInfo get() = description.info
-    val name: String get() = description.info.name
+    override val info: MediaSourceInfo get() = description.info
+    override val name: String get() = description.info.name
 
     suspend fun getInfo(): MediaSourceInfo = MediaSourceInfo.from(call("getInfo"))
 
@@ -40,13 +40,16 @@ class MediaSourceHost internal constructor(
     suspend fun search(query: String, page: Int = 1, options: MediaOptions = MediaOptions()): List<MediaItem> =
         MediaItem.list(call("search", JsonPrimitive(query), JsonPrimitive(page), options.toJson()))
 
-    suspend fun getDetail(url: String, options: MediaOptions = MediaOptions()): MediaDetail =
+    override suspend fun getDetail(url: String, options: MediaOptions): MediaDetail =
         MediaDetail.from(call("getDetail", JsonPrimitive(url), options.toJson()))
+
+    override suspend fun episodesOf(url: String, options: MediaOptions): List<MediaEpisode> =
+        if ("getEpisodes" in description.methods) getEpisodes(url, options) else emptyList()
 
     suspend fun getEpisodes(url: String, options: MediaOptions = MediaOptions()): List<MediaEpisode> =
         MediaEpisode.list(call("getEpisodes", JsonPrimitive(url), options.toJson()))
 
-    suspend fun getVideoSources(episodeUrl: String, options: MediaOptions = MediaOptions()): List<MediaStream> =
+    override suspend fun getVideoSources(episodeUrl: String, options: MediaOptions): List<MediaStream> =
         mediaStreams(call("getVideoSources", JsonPrimitive(episodeUrl), options.toJson()))
 
     suspend fun getSettings(): List<MediaSettingDef> = MediaSettingDef.list(call("getSettings"))

@@ -7,6 +7,8 @@ import eu.kanade.tachiyomi.data.track.anime.AnimeTrackerApi
 import eu.kanade.tachiyomi.data.track.anime.AnimeTrackerAuthException
 import eu.kanade.tachiyomi.data.track.anime.AnimeTrackerErrors
 import eu.kanade.tachiyomi.data.track.anime.AnimeTrackers
+import eu.kanade.tachiyomi.data.track.anime.ExternalIdTracker
+import eu.kanade.tachiyomi.data.track.anime.ScrobbleAction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -21,6 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
+import mihon.feature.media.core.EpisodeMapper
 import shiori.domain.media.model.Media
 import shiori.domain.media.model.MediaExternalId
 import shiori.domain.media.model.MediaKind
@@ -31,8 +34,9 @@ import shiori.domain.media.repository.MediaTrackRepository
 import tachiyomi.core.common.util.system.logcat
 
 /**
- * Anime list tracking on AniList, MAL and Kitsu: binding, episode updates from the player, the offline queue,
- * two-way pulls, scores and the notices with Undo. Records live in `media_track`, apart from manga tracking.
+ * List tracking: anime on AniList, MAL and Kitsu; Movies & TV on Trakt and Simkl (anime too when turned on).
+ * Binding, episode updates from the player, scrobbles, the offline queue, two-way pulls, scores and the notices with
+ * Undo. Records live in `media_track`, apart from manga tracking.
  */
 class MediaTrackingManager(
     private val trackers: AnimeTrackerProvider,
@@ -68,11 +72,18 @@ class MediaTrackingManager(
 
     fun api(trackerId: Long): AnimeTrackerApi? = trackers.all().firstOrNull { it.trackerId == trackerId }
 
-    fun loggedIn(): List<AnimeTrackerApi> = trackers.all().filter { it.isLoggedIn }
+    /** The logged-in trackers, only those that follow [kind] when it is given. */
+    fun loggedIn(kind: MediaKind? = null): List<AnimeTrackerApi> =
+        trackers.all().filter { it.isLoggedIn && (kind == null || kind in it.kinds) }
 
-    suspend fun rows(mediaId: Long): List<TrackRow> = tracks.getByMediaId(mediaId)
-        .sortedBy { ORDER.indexOf(it.trackerId).takeIf { i -> i >= 0 } ?: Int.MAX_VALUE }
-        .map { TrackRow(it, api(it.trackerId), store.meta(it.mediaId, it.trackerId) ?: SyncMeta()) }
+    private fun follows(trackerId: Long, kind: MediaKind): Boolean = api(trackerId)?.kinds?.contains(kind) ?: false
+
+    suspend fun rows(mediaId: Long): List<TrackRow> {
+        val kind = mediaRepository.getById(mediaId)?.kind ?: MediaKind.ANIME
+        return tracks.getByMediaId(mediaId)
+            .sortedBy { ORDER.indexOf(it.trackerId).takeIf { i -> i >= 0 } ?: Int.MAX_VALUE }
+            .map { TrackRow(it, api(it.trackerId), store.meta(it.mediaId, it.trackerId) ?: SyncMeta(), kind) }
+    }
 
     suspend fun badges(mediaIds: List<Long>): Map<Long, TrackBadge> {
         if (mediaIds.isEmpty()) return emptyMap()
@@ -87,13 +98,11 @@ class MediaTrackingManager(
 
     /** The trackers to offer "Track on …?" before the first play, or empty when it shouldn't ask. */
     suspend fun firstPlayPrompt(media: Media): List<AnimeTrackerApi> {
-        if (settings.mode == TrackingUpdateMode.NEVER || settings.incognito || settings.wasPrompted(media.id) ||
-            media.kind != MediaKind.ANIME
-        ) {
+        if (settings.mode == TrackingUpdateMode.NEVER || settings.incognito || settings.wasPrompted(media.id)) {
             return emptyList()
         }
         if (tracks.getByMediaId(media.id).isNotEmpty()) return emptyList()
-        return loggedIn()
+        return loggedIn(media.kind)
     }
 
     fun markPrompted(mediaId: Long) = settings.setPrompted(mediaId)
@@ -106,8 +115,37 @@ class MediaTrackingManager(
 
     /** Binds by the entry's MAL / AniList / Kitsu id (from the source or ani.zip); without one the user searches. */
     suspend fun autoBind(media: Media, api: AnimeTrackerApi): BindResult {
+        if (api is ExternalIdTracker) {
+            val found = try {
+                api.lookup(media.kind, externalIds(media))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return BindResult.Failed(e)
+            } ?: return BindResult.NeedsSearch
+            return bind(media, api, found.remoteId, media.title, found.totalEpisodes, found.remoteUrl)
+        }
         val remoteId = resolve(media).ids[api.trackerId] ?: return BindResult.NeedsSearch
         return bind(media, api, remoteId, media.title, totalEpisodes = 0, remoteUrl = "")
+    }
+
+    /** The entry's ids on other services by provider name (`imdb`, `tmdb`, `tvdb`, `mal`, `trakt`, ...). */
+    private suspend fun externalIds(media: Media): Map<String, String> {
+        val stored = mediaRepository.getExternalIdsByMediaIds(listOf(media.id))[media.id].orEmpty()
+            .filterNot { it.provider.startsWith(MediaExternalId.STREMIO_PREFIX) }
+            .associate { it.provider to it.externalId }
+        val anime = if (media.kind == MediaKind.ANIME) {
+            resolve(media).ids.mapKeys { AnimeTrackers.provider(it.key) }.mapValues { it.value.toString() }
+        } else {
+            emptyMap()
+        }
+        // A Stremio id is the IMDb id for Cinemeta items ("series/tt0944947").
+        val imdb = media.url.substringAfterLast('/').takeIf { it.startsWith("tt") }
+        return buildMap {
+            imdb?.let { put("imdb", it) }
+            putAll(anime)
+            putAll(stored)
+        }
     }
 
     suspend fun search(api: AnimeTrackerApi, query: String): List<AnimeSearchResult> = api.search(query)
@@ -127,7 +165,7 @@ class MediaTrackingManager(
         mediaRepository.upsertExternalId(
             MediaExternalId(media.id, AnimeTrackers.provider(api.trackerId), remoteId.toString()),
         )
-        val remote = api.getEntry(remoteId)
+        val remote = api.getEntry(remoteId, media.kind)
         val blank = MediaTrack(
             id = -1,
             mediaId = media.id,
@@ -136,7 +174,7 @@ class MediaTrackingManager(
             libraryId = null,
             title = title,
             lastEpisodeSeen = 0.0,
-            totalEpisodes = totalEpisodes.toLong(),
+            totalEpisodes = if (media.kind == MediaKind.MOVIE) 1 else totalEpisodes.toLong(),
             status = AnimeStatus.PLAN_TO_WATCH.value,
             score = 0.0,
             remoteUrl = remoteUrl,
@@ -147,12 +185,14 @@ class MediaTrackingManager(
         val track = if (remote != null) {
             adoptRemote(media, TrackingRules.fromRemote(blank, remote))
         } else {
-            val progress = TrackingRules.localProgress(episodes.getByMediaId(media.id), resolve(media).mapper)
+            val progress = TrackingRules.localProgress(episodes.getByMediaId(media.id), mapper(media), media.kind)
             val now = clock()
+            val watchedStatus = if (media.kind == MediaKind.MOVIE) AnimeStatus.COMPLETED else AnimeStatus.WATCHING
             val local = blank.copy(
                 lastEpisodeSeen = progress.toDouble(),
-                status = if (progress > 0) AnimeStatus.WATCHING.value else AnimeStatus.PLAN_TO_WATCH.value,
+                status = if (progress > 0) watchedStatus.value else AnimeStatus.PLAN_TO_WATCH.value,
                 startDate = if (progress > 0) now else 0,
+                finishDate = if (progress > 0 && media.kind == MediaKind.MOVIE) now else 0,
                 score = TrackingRules.trackScore(scores.get(MediaTrackKeys.scoreKey(media))),
             )
             writeLocal(local, now)
@@ -203,12 +243,23 @@ class MediaTrackingManager(
 
     /** The player's watched hook. Respects incognito and the Always / Ask / Never setting. */
     suspend fun episodeWatched(media: Media, number: Double, season: Double) {
-        if (settings.incognito || settings.mode == TrackingUpdateMode.NEVER || media.kind != MediaKind.ANIME) return
-        val bound = tracks.getByMediaId(media.id)
+        if (settings.incognito || settings.mode == TrackingUpdateMode.NEVER) return
+        val bound = tracks.getByMediaId(media.id).filter { follows(it.trackerId, media.kind) }
         if (bound.isEmpty()) return
-        val episode = TrackingRules.trackerEpisode(number, season, resolve(media).mapper) ?: return
+        val episode = TrackingRules.trackerEpisode(media.kind, number, season, mapper(media)) ?: return
         val now = clock()
-        val changes = bound.mapNotNull { old -> TrackingRules.onEpisodeWatched(old, episode, now)?.let { old to it } }
+        if (media.kind == MediaKind.MOVIE && settings.mode == TrackingUpdateMode.ALWAYS) {
+            val rewatched = bound.filter(TvTrackingRules::isMovieRewatch)
+            if (rewatched.isNotEmpty()) addPlays(media, rewatched)
+        }
+        val changes = bound.mapNotNull { old ->
+            val new = if (media.kind == MediaKind.MOVIE) {
+                TvTrackingRules.movieWatched(old, now)
+            } else {
+                TrackingRules.onEpisodeWatched(old, episode, now)
+            }
+            new?.let { old to it }
+        }
         if (changes.isEmpty()) return
         if (settings.mode == TrackingUpdateMode.ASK) {
             show(
@@ -220,22 +271,86 @@ class MediaTrackingManager(
                     episode = episode,
                     previous = changes.map { it.first },
                     pending = changes.map { it.second },
+                    mediaKind = media.kind,
                 ),
             )
             return
         }
-        apply(media.id, changes, episode)
+        apply(media.id, changes, episode, media.kind)
+    }
+
+    /** A rewatched movie: one more play on each tracker, with Undo. */
+    private suspend fun addPlays(media: Media, rewatched: List<MediaTrack>) {
+        val results = rewatched.map { track ->
+            val api = api(track.trackerId) as? ExternalIdTracker ?: return@map track.trackerId to false
+            track.trackerId to try {
+                api.addPlay(track)
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN, e) { "Tracking: ${api.name} rewatch play failed" }
+                false
+            }
+        }
+        val ok = results.filter { it.second }.map { it.first }
+        val failed = results.filterNot { it.second }.map { it.first }
+        val kind = if (ok.isEmpty()) TrackingNotice.Kind.FAILED else TrackingNotice.Kind.UPDATED
+        show(
+            TrackingNotice(
+                id = ++noticeIds,
+                kind = kind,
+                mediaId = media.id,
+                trackerNames = (if (ok.isEmpty()) failed else ok).map(::name),
+                episode = null,
+                previous = rewatched.filter { it.trackerId in ok },
+                mediaKind = media.kind,
+                playAdded = true,
+            ),
+        )
+    }
+
+    /**
+     * The player's playback events for Trakt / Simkl scrobbling ([ScrobblePolicy] decides which to send). Only in
+     * Always mode and never in incognito; failures are ignored, since history sync covers the watched state.
+     */
+    suspend fun scrobble(media: Media, number: Double, season: Double, action: ScrobbleAction, progress: Float) {
+        if (settings.incognito || settings.mode != TrackingUpdateMode.ALWAYS) return
+        val episode = TrackingRules.trackerEpisode(media.kind, number, season, mapper(media)) ?: return
+        tracks.getByMediaId(media.id).forEach { track ->
+            val api = api(track.trackerId) as? ExternalIdTracker ?: return@forEach
+            if (!api.isLoggedIn || media.kind !in api.kinds) return@forEach
+            try {
+                api.scrobble(track, action, episode, progress)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.INFO, e) { "Tracking: ${api.name} scrobble $action failed" }
+            }
+        }
     }
 
     /** Ask mode's "Update". */
     suspend fun confirm(notice: TrackingNotice) {
         if (_notice.value?.id == notice.id) _notice.value = null
-        apply(notice.mediaId, notice.previous.zip(notice.pending), notice.episode)
+        apply(notice.mediaId, notice.previous.zip(notice.pending), notice.episode, notice.mediaKind)
     }
 
     /** Puts each tracker's previous entry back, here and remotely. */
     suspend fun undo(notice: TrackingNotice) {
         if (_notice.value?.id == notice.id) _notice.value = null
+        if (notice.playAdded) {
+            notice.previous.forEach { track ->
+                try {
+                    (api(track.trackerId) as? ExternalIdTracker)?.removeLastPlay(track)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logcat(LogPriority.WARN, e) { "Tracking: undoing a play failed" }
+                }
+            }
+            return
+        }
         val now = clock()
         notice.previous.forEach { previous ->
             writeLocal(previous, now)
@@ -247,7 +362,12 @@ class MediaTrackingManager(
         _notice.update { if (it?.id == notice.id) null else it }
     }
 
-    private suspend fun apply(mediaId: Long, changes: List<Pair<MediaTrack, MediaTrack>>, episode: Int?) {
+    private suspend fun apply(
+        mediaId: Long,
+        changes: List<Pair<MediaTrack, MediaTrack>>,
+        episode: Int?,
+        mediaKind: MediaKind,
+    ) {
         val now = clock()
         changes.forEach { (_, new) -> writeLocal(new, now) }
         val results = coroutineScope {
@@ -273,6 +393,7 @@ class MediaTrackingManager(
                 trackerNames = names,
                 episode = episode,
                 previous = changes.map { it.first },
+                mediaKind = mediaKind,
             ),
         )
     }
@@ -433,19 +554,39 @@ class MediaTrackingManager(
     suspend fun pullLibrary() {
         val favorites = mediaRepository.getFavorites()
         val byMedia = tracks.getByMediaIds(favorites.map { it.id })
+        // Trackers that say nothing changed since the last run (Trakt, Simkl activities) are skipped.
+        val unchanged = loggedIn().filterNot { api ->
+            try {
+                api.hasRemoteChanges()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                true
+            }
+        }.map { it.trackerId }.toSet()
         favorites.forEach { media ->
-            byMedia[media.id].orEmpty().forEach { pullOne(media, it) }
+            byMedia[media.id].orEmpty().filter { it.trackerId !in unchanged }.forEach { pullOne(media, it) }
         }
     }
 
     private suspend fun linkExisting(media: Media) {
         val linked = tracks.getByMediaId(media.id).map { it.trackerId }.toSet()
-        val missing = loggedIn().filter { it.trackerId !in linked }
+        val missing = loggedIn(media.kind).filter { it.trackerId !in linked }
         if (missing.isEmpty()) return
-        val resolved = resolve(media)
+        val resolved = if (missing.any { it !is ExternalIdTracker }) resolve(media) else ResolvedIds(emptyMap(), null)
+        val external = if (missing.any { it is ExternalIdTracker }) externalIds(media) else emptyMap()
         missing.forEach { api ->
-            val remoteId = resolved.ids[api.trackerId] ?: return@forEach
-            val remote = runCatching { api.getEntry(remoteId) }.getOrNull() ?: return@forEach
+            val remoteId = if (api is ExternalIdTracker) {
+                runCatching { api.lookup(media.kind, external) }.getOrNull()?.remoteId
+            } else {
+                resolved.ids[api.trackerId]
+            } ?: return@forEach
+            val remote = runCatching { api.getEntry(remoteId, media.kind) }.getOrNull() ?: return@forEach
+            if (api is ExternalIdTracker) {
+                mediaRepository.upsertExternalId(
+                    MediaExternalId(media.id, AnimeTrackers.provider(api.trackerId), remoteId.toString()),
+                )
+            }
             adoptRemote(media, TrackingRules.fromRemote(blankTrack(media, api, remote), remote))
         }
     }
@@ -454,7 +595,7 @@ class MediaTrackingManager(
         val api = api(track.trackerId)?.takeIf { it.isLoggedIn } ?: return
         val meta = store.meta(track.mediaId, track.trackerId) ?: SyncMeta()
         val remote: AnimeListEntry = try {
-            api.getEntry(track.remoteId) ?: return
+            api.getEntry(track.remoteId, media.kind) ?: return
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -475,16 +616,16 @@ class MediaTrackingManager(
     }
 
     private suspend fun catchUp(media: Media): CatchUp? {
-        val bound = tracks.getByMediaId(media.id)
+        val bound = tracks.getByMediaId(media.id).filter { follows(it.trackerId, media.kind) }
         val ahead = bound.maxByOrNull { it.lastEpisodeSeen } ?: return null
         val remoteProgress = ahead.lastEpisodeSeen.toInt()
         if (remoteProgress <= settings.declinedCatchUp(media.id)) return null
         val local = episodes.getByMediaId(media.id)
-        val mapper = resolve(media).mapper
-        if (remoteProgress <= TrackingRules.localProgress(local, mapper)) return null
-        val toMark = TrackingRules.catchUpEpisodes(local, remoteProgress, mapper)
+        val mapper = mapper(media)
+        if (remoteProgress <= TrackingRules.localProgress(local, mapper, media.kind)) return null
+        val toMark = TrackingRules.catchUpEpisodes(local, remoteProgress, mapper, media.kind)
         if (toMark.isEmpty()) return null
-        return CatchUp(media.id, name(ahead.trackerId), remoteProgress, toMark.map { it.id })
+        return CatchUp(media.id, name(ahead.trackerId), remoteProgress, toMark.map { it.id }, media.kind)
     }
 
     /** Marks the catch-up's episodes watched here. */
@@ -505,7 +646,7 @@ class MediaTrackingManager(
         libraryId = remote.libraryId,
         title = remote.title,
         lastEpisodeSeen = 0.0,
-        totalEpisodes = 0,
+        totalEpisodes = if (media.kind == MediaKind.MOVIE) 1 else 0,
         status = remote.status.value,
         score = 0.0,
         remoteUrl = remote.remoteUrl,
@@ -513,6 +654,10 @@ class MediaTrackingManager(
         finishDate = 0,
         private = false,
     )
+
+    /** Anime only: the ani.zip episode mapping. Movies & TV number by season ([TvEpisodeCode]). */
+    private suspend fun mapper(media: Media): EpisodeMapper? =
+        if (media.kind == MediaKind.ANIME || media.kind == MediaKind.OTHER) resolve(media).mapper else null
 
     private suspend fun resolve(media: Media): ResolvedIds = try {
         ids.resolve(media)
@@ -553,6 +698,12 @@ class MediaTrackingManager(
         const val NOTICE_MS = 6_000L
 
         /** Chips, sheets and poster dots list trackers in this order. */
-        val ORDER = listOf(AnimeTrackers.ANILIST, AnimeTrackers.MAL, AnimeTrackers.KITSU)
+        val ORDER = listOf(
+            AnimeTrackers.ANILIST,
+            AnimeTrackers.MAL,
+            AnimeTrackers.KITSU,
+            AnimeTrackers.TRAKT,
+            AnimeTrackers.SIMKL,
+        )
     }
 }

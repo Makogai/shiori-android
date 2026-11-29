@@ -33,6 +33,7 @@ import mihon.feature.media.core.SubtitleRef
 import mihon.feature.media.core.SubtitleSync
 import mihon.feature.media.core.SubtitleSyncPlan
 import mihon.feature.media.core.TrackSelection
+import mihon.feature.media.core.VideoFileHints
 import mihon.feature.media.core.WatchProgressPolicy
 import tachiyomi.core.common.util.system.logcat
 import kotlin.math.abs
@@ -48,9 +49,16 @@ class PlayerViewModel(
     private val subtitleFetcher: SubtitleFetcher,
     private val skipTimes: suspend (malId: Int, episode: Int, durationMs: Long) -> List<SkipSegment> =
         { _, _, _ -> emptyList() },
-    /** OpenSubtitles by IMDb id; season and episode are null for a movie. */
-    private val openSubtitles: suspend (imdbId: String, season: Int?, episode: Int?) -> List<SubtitleRef> =
-        { _, _, _ -> emptyList() },
+    /**
+     * Subtitle add-ons (OpenSubtitles v3 and any others installed) by IMDb id; season and episode are null for a
+     * movie, [VideoFileHints] are the playing stream's.
+     */
+    private val openSubtitles: suspend (
+        imdbId: String,
+        season: Int?,
+        episode: Int?,
+        file: VideoFileHints?,
+    ) -> List<SubtitleRef> = { _, _, _, _ -> emptyList() },
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
 
@@ -95,6 +103,9 @@ class PlayerViewModel(
     private val tried = mutableSetOf<String>()
     private var kind: StreamKind? = session.preferredKind
     private var pickedLabel: String? = session.rememberedLabel
+
+    /** The binge group of the last stream that played: the next episode stays on the same release. */
+    private var bingeGroup: String? = null
     private var loadStartMs = 0L
 
     /** Resume target not yet reached; blocks auto-skip and progress writes until playback gets there. */
@@ -490,6 +501,7 @@ class PlayerViewModel(
                     kind = kind,
                     rememberedLabel = pickedLabel,
                     quality = settings.defaultQuality,
+                    bingeGroup = bingeGroup,
                     supportsMkv = engine.supportsMkv,
                 ),
             ).filter { it.supported }.map { it.stream }
@@ -534,6 +546,7 @@ class PlayerViewModel(
         pendingResumeMs = startMs.takeIf { it > 0 }
         lastGoodMs = startMs
         lastGoodAt = clock()
+        bingeGroup = stream.bingeGroup
         _state.update {
             it.copy(
                 activeStream = stream,
@@ -631,6 +644,7 @@ class PlayerViewModel(
                     it.copy(phase = if (engine.isPlaying()) PlayerPhase.PLAYING else PlayerPhase.PAUSED)
                 }
                 _state.value.activeStream?.let { session.onStreamChosen(episode, it) }
+                if (engine.isPlaying()) reportPlayback(PlaybackEvent.PLAY)
                 if (!historyFired && !session.incognito) {
                     historyFired = true
                     val target = episode
@@ -653,9 +667,11 @@ class PlayerViewModel(
                 val phase = _state.value.phase
                 if (event.playing) {
                     _state.update { it.copy(phase = PlayerPhase.PLAYING) }
+                    reportPlayback(PlaybackEvent.PLAY)
                 } else if (phase == PlayerPhase.PLAYING) {
                     _state.update { it.copy(phase = PlayerPhase.PAUSED) }
                     saveProgress(force = true)
+                    reportPlayback(PlaybackEvent.PAUSE)
                 }
             }
             EngineEvent.Ended -> onEnded()
@@ -945,16 +961,13 @@ class PlayerViewModel(
         openSubtitlesFetchedFor = target.id
         _state.update { it.copy(openSubtitles = OpenSubtitlesStatus.LOADING) }
         openSubtitlesJob?.cancel()
+        val file = _state.value.activeStream?.file
         openSubtitlesJob = viewModelScope.launch {
             val refs = try {
                 if (movie) {
-                    openSubtitles(
-                        imdbId,
-                        null,
-                        null,
-                    )
+                    openSubtitles(imdbId, null, null, file)
                 } else {
-                    openSubtitles(imdbId, target.season ?: 1, number.toInt())
+                    openSubtitles(imdbId, target.season ?: 1, number.toInt(), file)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -1077,9 +1090,16 @@ class PlayerViewModel(
         }
     }
 
+    private fun reportPlayback(event: PlaybackEvent) {
+        if (session.incognito || !readyThisLoad) return
+        val now = engine.position()
+        session.onPlayback(episode, event, now.positionMs, now.durationMs)
+    }
+
     /** Saves progress and stops all work. Called when the view model is cleared; tests call it directly. */
     fun release() {
         saveProgress(force = true)
+        reportPlayback(PlaybackEvent.CLOSE)
         tickJob.cancel()
         resolveJob?.cancel()
         upNextJob?.cancel()

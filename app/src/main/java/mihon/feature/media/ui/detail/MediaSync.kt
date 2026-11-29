@@ -9,11 +9,13 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import mihon.feature.media.runtime.MediaDetail
 import mihon.feature.media.runtime.MediaSourceInfo
+import mihon.feature.media.stremio.StremioRef
 import mihon.feature.media.ui.recents.MediaUpdates
 import shiori.domain.media.model.Media
 import shiori.domain.media.model.MediaEpisode
 import shiori.domain.media.model.MediaExternalId
 import shiori.domain.media.model.MediaKind
+import shiori.domain.media.model.MediaSources
 import shiori.domain.media.repository.MediaEpisodeRepository
 import shiori.domain.media.repository.MediaRepository
 import mihon.feature.media.runtime.MediaEpisode as RemoteEpisode
@@ -65,6 +67,9 @@ class MediaSync(
             detail.malId?.let { "mal" to it.toString() },
             detail.anilistId?.let { "anilist" to it.toString() },
             detail.tmdbId?.let { "tmdb" to it.toString() },
+            detail.raw.string("imdbId")?.let { "imdb" to it },
+            StremioRef.parse(url)?.takeIf { sourceId == MediaSources.STREMIO_ID }
+                ?.let { MediaExternalId.STREMIO_PREFIX + it.type to it.id },
         ).forEach { (provider, id) -> mediaRepository.upsertExternalId(MediaExternalId(media.id, provider, id)) }
         return media
     }

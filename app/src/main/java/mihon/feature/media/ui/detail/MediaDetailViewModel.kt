@@ -31,10 +31,13 @@ import mihon.feature.media.core.EpisodeExtra
 import mihon.feature.media.core.EpisodeExtras
 import mihon.feature.media.core.MediaStream
 import mihon.feature.media.core.ShowRelation
+import mihon.feature.media.core.StreamOffer
 import mihon.feature.media.runtime.MediaDetail
 import mihon.feature.media.runtime.MediaOptions
 import mihon.feature.media.runtime.MediaSourceHost
+import mihon.feature.media.runtime.MediaSourceInfo
 import mihon.feature.media.runtime.MediaSourceManager
+import mihon.feature.media.stremio.StremioLibrary
 import mihon.feature.media.tracking.CatchUp
 import mihon.feature.media.tracking.MediaTrackingManager
 import mihon.feature.media.tracking.TrackRow
@@ -45,6 +48,7 @@ import mihon.feature.media.ui.library.MediaLibraryGrouping
 import shiori.domain.media.model.Media
 import shiori.domain.media.model.MediaEpisode
 import shiori.domain.media.model.MediaKind
+import shiori.domain.media.model.MediaSources
 import shiori.domain.media.repository.MediaEpisodeRepository
 import shiori.domain.media.repository.MediaRepository
 import mihon.feature.media.runtime.MediaEpisode as RemoteEpisode
@@ -121,6 +125,7 @@ class MediaDetailViewModel(
     private val tracking: MediaTrackingManager,
     private val showInfo: MediaShowInfo,
     private val relationFinder: RelationFinder,
+    private val providers: MediaProviders,
 ) : ViewModel() {
 
     @AssistedFactory
@@ -142,7 +147,7 @@ class MediaDetailViewModel(
         val sourceName: String? = null,
         val baseUrl: String? = null,
         val tracks: List<TrackRow> = emptyList(),
-        /** Logged-in anime trackers this entry isn't linked to yet. */
+        /** Logged-in trackers for this kind of entry that it isn't linked to yet. */
         val unlinked: List<AnimeTrackerApi> = emptyList(),
         val personalScore: Int? = null,
         val catchUp: CatchUp? = null,
@@ -157,8 +162,16 @@ class MediaDetailViewModel(
         val query: String = "",
     ) {
         val seasons: List<Double> get() = episodes.map { it.season }.filter { it > 0 }.distinct().sorted()
+
+        /** The picked season, else the one to resume in, else the first. */
+        val shownSeason: Double?
+            get() = season ?: resume?.season?.takeIf { it > 0 } ?: seasons.firstOrNull()
         val visibleEpisodes: List<EpisodeRow>
-            get() = if (seasons.size > 1 && season != null) episodes.filter { it.season == season } else episodes
+            get() = if (seasons.size > 1 && shownSeason != null) {
+                episodes.filter { it.season == shownSeason }
+            } else {
+                episodes
+            }
         val favorite: Boolean get() = media?.favorite == true
         val isMovie: Boolean get() = media?.kind == MediaKind.MOVIE || detail?.item?.type?.lowercase() == "movie"
 
@@ -196,7 +209,11 @@ class MediaDetailViewModel(
     private var synced = false
     private var observeJob: Job? = null
 
+    /** The JS source, for its Cloudflare check; null for Stremio. */
     val host: MediaSourceHost? get() = manager.source(sourceId)
+
+    private var providerInfo: MediaSourceInfo? = null
+    private val isStremio = sourceId == MediaSources.STREMIO_ID
 
     /** A tracker couldn't be linked: its name and the error. */
     private val _bindFailures = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 4)
@@ -226,13 +243,11 @@ class MediaDetailViewModel(
         viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null) }
             try {
-                manager.start()
-                val host = manager.source(sourceId) ?: throw MediaSourceMissingException(sourceId)
+                val host = providers.require(sourceId)
+                providerInfo = host.info
                 val options = MediaOptions(category = _state.value.category)
                 val detail = host.getDetail(url, options)
-                remoteEpisodes = detail.episodes.ifEmpty {
-                    if ("getEpisodes" in host.description.methods) host.getEpisodes(url, options) else emptyList()
-                }
+                remoteEpisodes = detail.episodes.ifEmpty { host.episodesOf(url, options) }
                 synced = false
                 val sourceExtras = remoteEpisodes.associate { it.url to EpisodeExtras.fromSource(it.raw) }
                     .filterValues { it != EpisodeExtra() }
@@ -285,7 +300,7 @@ class MediaDetailViewModel(
         val detail = _state.value.detail ?: throw IllegalStateException("Not loaded")
         val current = _state.value.media
         if (current != null && synced && favorite == null) return@withLock current
-        val media = sync.store(sourceId, url, detail, host?.info, remoteEpisodes, favorite)
+        val media = sync.store(sourceId, url, detail, providerInfo, remoteEpisodes, favorite)
         synced = true
         observe(media)
         media
@@ -306,6 +321,8 @@ class MediaDetailViewModel(
                         malId = detail.malId ?: ids["mal"]?.toLongOrNull(),
                         title = detail.item.title.ifBlank { null },
                     )
+                } else if (isStremio) {
+                    ShowInfo(cinemeta = StremioLibrary.showMeta(providers.stremio.meta(url)))
                 } else {
                     CinemetaClient.imdbIdOf(detail.raw, detail.item.id)?.let { showInfo.tv(it, _state.value.isMovie) }
                 }
@@ -394,19 +411,22 @@ class MediaDetailViewModel(
         launcher.play(context, media, episodeId, chosen)
     }
 
-    suspend fun streams(row: EpisodeRow): List<MediaStream> {
+    suspend fun streams(row: EpisodeRow): StreamOffer {
         val media = store(null)
         val episode = episodeFor(row) ?: throw IllegalStateException("No episode")
-        return launcher.streams(media, episode)
+        return launcher.offer(media, episode)
     }
 
-    /** Anime trackers only follow anime; Movies & TV get their own trackers. */
     private fun isAnime(): Boolean = _state.value.media?.kind?.let { it == MediaKind.ANIME }
-        ?: (MediaSync.kindOf(host?.info, _state.value.detail?.item?.type) == MediaKind.ANIME)
+        ?: (MediaSync.kindOf(providerInfo, _state.value.detail?.item?.type) == MediaKind.ANIME)
+
+    /** The entry's kind: anime follows AniList / MAL / Kitsu, Movies & TV Trakt and Simkl. */
+    private fun kind(): MediaKind = _state.value.media?.kind
+        ?: MediaSync.kindOf(host?.info, _state.value.detail?.item?.type)
 
     private suspend fun refreshTracking() {
         val media = _state.value.media
-        val loggedIn = if (isAnime()) tracking.loggedIn() else emptyList()
+        val loggedIn = tracking.loggedIn(kind())
         if (media == null) {
             _state.update { it.copy(unlinked = loggedIn) }
             return
@@ -538,6 +558,7 @@ class MediaDetailViewModel(
     fun dismissNotice(notice: TrackingNotice) = tracking.dismiss(notice)
 
     fun shareUrl(): String {
+        if (isStremio) return StremioLibrary.webUrl(url, _state.value.detail?.raw)
         val base = _state.value.baseUrl?.trimEnd('/')
         return if (url.startsWith("http") || base == null) url else "$base/${url.trimStart('/')}"
     }

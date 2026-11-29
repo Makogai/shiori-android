@@ -66,6 +66,7 @@ import mihon.feature.media.discover.ui.formatLabel
 import mihon.feature.media.discover.ui.rememberCatalogActions
 import mihon.feature.media.runtime.MediaItem
 import mihon.feature.media.runtime.MediaSourceManager
+import mihon.feature.media.stremio.ui.StremioSearchResults
 import mihon.feature.media.ui.MediaCarouselPoster
 import mihon.feature.media.ui.MediaChips
 import mihon.feature.media.ui.browse.itemSubtitle
@@ -213,7 +214,7 @@ object MediaSearchRanking {
 
 /**
  * The Search tab outside the Manga scope: anime sources (with AniList's "Top match" card first), plus the manga
- * sources in the All scope. Movies & TV waits for Stremio.
+ * sources in the All scope. Movies & TV searches the Stremio add-ons' catalogs.
  */
 @Composable
 fun MediaSearchScreen(scope: SearchScopeState) {
@@ -272,7 +273,11 @@ fun MediaSearchScreen(scope: SearchScopeState) {
                             query = query,
                             onQueryChange = onQueryChange,
                             placeholder = stringResource(
-                                if (withManga) MR.strings.search_all_sources_hint else MR.strings.media_search_anime,
+                                when {
+                                    scope.scope == SearchScope.MOVIES_TV -> MR.strings.stremio_search_placeholder
+                                    withManga -> MR.strings.search_all_sources_hint
+                                    else -> MR.strings.media_search_anime
+                                },
                             ),
                             onSearch = onSearch,
                         )
@@ -283,12 +288,7 @@ fun MediaSearchScreen(scope: SearchScopeState) {
         },
     ) { padding ->
         when {
-            scope.scope == SearchScope.MOVIES_TV -> EmptyScreen(
-                message = stringResource(MR.strings.media_stremio_coming),
-                description = stringResource(MR.strings.media_stremio_coming_description),
-                icon = MaterialSymbols.Rounded.Hub,
-                modifier = Modifier.padding(padding),
-            )
+            scope.scope == SearchScope.MOVIES_TV -> StremioSearchResults(query, padding)
             !state.searched -> EmptyScreen(
                 message = stringResource(
                     if (withManga) MR.strings.search_scope_all_hint else MR.strings.media_search_hint,

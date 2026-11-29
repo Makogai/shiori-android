@@ -208,4 +208,8 @@
         <item quantity="one">%d new episode</item>
         <item quantity="other">%d new episodes</item>
     </plurals>
+    <plurals name="stremio_torrents_hidden">
+        <item quantity="one">%d torrent stream hidden</item>
+        <item quantity="other">%d torrent streams hidden</item>
+    </plurals>
 </resources>

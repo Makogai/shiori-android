@@ -35,6 +35,7 @@ import eu.kanade.presentation.components.DropdownMenu
 import kotlinx.coroutines.launch
 import mihon.feature.media.core.AniListShowClient
 import mihon.feature.media.core.ShowRelation
+import mihon.feature.media.tracking.tv.ui.TvMoreLikeThis
 import mihon.feature.media.tracking.ui.TrackingChips
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.DoneAll
@@ -43,6 +44,7 @@ import mihon.icons.materialsymbols.rounded.Public
 import mihon.icons.materialsymbols.rounded.Refresh
 import mihon.icons.materialsymbols.rounded.RemoveDone
 import mihon.icons.materialsymbols.rounded.Share
+import shiori.domain.media.model.MediaKind
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 
@@ -267,7 +269,7 @@ fun ShowPage(
                     rows = rows,
                     total = state.visibleEpisodes.size,
                     seasons = state.seasons,
-                    season = state.season,
+                    season = state.shownSeason,
                     dubAvailable = state.dubAvailable,
                     dub = state.category == "dub",
                     loading = state.loading,
@@ -281,7 +283,24 @@ fun ShowPage(
             )
             ShowTab.CAST -> castItems(characters, castNames, castExpanded) { castExpanded = true }
             ShowTab.RELATIONS -> relationItems(relations, resolving, onOpenRelation)
-            ShowTab.DETAILS -> detailItems(detail, info, state.sourceName)
+            ShowTab.DETAILS -> {
+                detailItems(detail, info, state.sourceName)
+                tvKind(state)?.let { kind ->
+                    val ids = buildMap {
+                        info?.cinemeta?.imdbId?.takeIf { it.startsWith("tt") }?.let { put("imdb", it) }
+                        detail?.tmdbId?.let { put("tmdb", it.toString()) }
+                    }
+                    item(key = "moreLikeThis") { TvMoreLikeThis(kind, ids) }
+                }
+            }
         }
     }
+}
+
+/** Movies & TV pages get "More like this" from Trakt / TMDB; anime pages don't. */
+private fun tvKind(state: MediaDetailViewModel.State): MediaKind? = when {
+    state.isMovie -> MediaKind.MOVIE
+    state.media?.kind == MediaKind.TV -> MediaKind.TV
+    state.media == null && state.info?.anilist == null && state.info?.cinemeta != null -> MediaKind.TV
+    else -> null
 }

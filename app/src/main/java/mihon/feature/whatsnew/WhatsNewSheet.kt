@@ -45,6 +45,7 @@ import mihon.icons.materialsymbols.rounded.RocketLaunch
 import mihon.icons.materialsymbols.rounded.Schedule
 import mihon.icons.materialsymbols.rounded.Share
 import mihon.icons.materialsymbols.rounded.SmartDisplay
+import mihon.icons.materialsymbols.rounded.Subtitles
 import mihon.icons.materialsymbols.rounded.Verified
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.i18n.MR
@@ -261,6 +262,26 @@ private val notesByVersion: List<Pair<Int, List<Highlight>>> = listOf(
             Color(0xFF34C759),
             MR.strings.whats_new_53_schedule_title,
             MR.strings.whats_new_53_schedule,
+        ),
+    ),
+    54 to listOf(
+        Highlight(
+            MaterialSymbols.Rounded.Movie,
+            Color(0xFFFF9500),
+            MR.strings.whats_new_54_tv_title,
+            MR.strings.whats_new_54_tv,
+        ),
+        Highlight(
+            MaterialSymbols.Rounded.SmartDisplay,
+            Color(0xFF5856D6),
+            MR.strings.whats_new_54_addons_title,
+            MR.strings.whats_new_54_addons,
+        ),
+        Highlight(
+            MaterialSymbols.Rounded.Subtitles,
+            Color(0xFF34C759),
+            MR.strings.whats_new_54_subs_title,
+            MR.strings.whats_new_54_subs,
         ),
     ),
 )

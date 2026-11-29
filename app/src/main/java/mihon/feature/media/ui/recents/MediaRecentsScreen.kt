@@ -239,7 +239,13 @@ private fun UpdatesList(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            stringResource(
+                            item.label?.let {
+                                stringResource(
+                                    MR.strings.tv_upcoming_in,
+                                    it,
+                                    AniListAiring.countdown(item.airingAtMs - now),
+                                )
+                            } ?: stringResource(
                                 MR.strings.media_upcoming_in,
                                 item.episode,
                                 AniListAiring.countdown(item.airingAtMs - now),

@@ -1,5 +1,6 @@
 package mihon.feature.media.ui.detail
 
+import eu.kanade.tachiyomi.ui.player.PlaybackEvent
 import eu.kanade.tachiyomi.ui.player.PlaybackSession
 import eu.kanade.tachiyomi.ui.player.PlayerEpisode
 import eu.kanade.tachiyomi.ui.player.PlayerMediaKind
@@ -61,6 +62,7 @@ object MediaPlayback {
      * @param chosen a stream picked in the source picker; it is tried first for the start episode.
      * @param onStreamChosen remembers the label and kind the user ends up on for this title.
      * @param onEpisodeWatched runs after the episode is stored as watched (tracker updates).
+     * @param onPlayback play / pause / close of a stored episode, for scrobbling trackers.
      */
     fun session(
         media: Media,
@@ -77,6 +79,7 @@ object MediaPlayback {
         imdbId: String? = null,
         memory: TrackMemory = TrackMemory(),
         onEpisodeWatched: suspend (MediaEpisode) -> Unit = {},
+        onPlayback: (MediaEpisode, PlaybackEvent, Long, Long) -> Unit = { _, _, _, _ -> },
         notices: Flow<PlayerNotice?> = flowOf(null),
         onNoticeAction: suspend (PlayerNotice) -> Unit = {},
         onNoticeDismiss: (PlayerNotice) -> Unit = {},
@@ -113,6 +116,9 @@ object MediaPlayback {
                 byId[episode.id]?.let { onEpisodeWatched(it) }
             },
             onHistory = { episode -> repository.upsertHistory(episode.id.toLong(), now(), 0) },
+            onPlayback = { episode, event, position, duration ->
+                byId[episode.id]?.let { onPlayback(it, event, position, duration) }
+            },
             onStreamChosen = { _, stream -> onStreamChosen(stream) },
             onSubtitleChosen = memory.onSubtitle,
             onAudioChosen = memory.onAudio,

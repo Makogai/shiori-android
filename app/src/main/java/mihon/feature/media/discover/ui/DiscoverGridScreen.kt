@@ -211,7 +211,7 @@ private fun FilterBar(query: CatalogQuery, onChange: (CatalogQuery) -> Unit) {
 }
 
 @Composable
-private fun <T> FilterMenu(
+internal fun <T> FilterMenu(
     label: String,
     active: Boolean,
     options: List<Pair<T, String>>,

@@ -9,6 +9,9 @@ import java.util.concurrent.ConcurrentHashMap
 
 enum class PlayerMediaKind { ANIME, TV, MOVIE }
 
+/** Playback events for scrobbling trackers: play / resume, pause, and the player closing. */
+enum class PlaybackEvent { PLAY, PAUSE, CLOSE }
+
 /**
  * One episode as the player sees it. [id] is the caller's key (the `media_episode` id as a string, a Stremio id...).
  * [number] is relative to the AniList/MAL entry, which is what AniSkip and trackers get. Positions in milliseconds.
@@ -35,6 +38,8 @@ data class PlayerEpisode(
  *   episode change and the watched threshold).
  * - [onWatched] fires once per episode when [mihon.feature.media.core.WatchProgressPolicy.isWatched] first holds.
  * - [onHistory] fires once per episode when it first starts playing.
+ * - [onPlayback] reports play, pause and close with the position (Trakt / Simkl scrobbling). It is not suspending
+ *   and must hand work to a longer-lived scope, since CLOSE comes as the player goes away.
  * - [onStreamChosen] lets the caller remember the label and kind the user ends up on for this title.
  * - [onSubtitleChosen] / [onAudioChosen] remember the language the user picks (a code, the label when the track has
  *   none, or [mihon.feature.media.core.TrackSelection.OFF]); they come back as [rememberedSubtitle] /
@@ -52,6 +57,7 @@ class PlaybackSession(
     val onProgress: suspend (episode: PlayerEpisode, positionMs: Long, durationMs: Long) -> Unit = { _, _, _ -> },
     val onWatched: suspend (PlayerEpisode) -> Unit = {},
     val onHistory: suspend (PlayerEpisode) -> Unit = {},
+    val onPlayback: (PlayerEpisode, PlaybackEvent, positionMs: Long, durationMs: Long) -> Unit = { _, _, _, _ -> },
     val onStreamChosen: (PlayerEpisode, MediaStream) -> Unit = { _, _ -> },
     val onSubtitleChosen: (String) -> Unit = {},
     val onAudioChosen: (String) -> Unit = {},

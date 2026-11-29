@@ -56,7 +56,6 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
 import mihon.feature.media.core.AniSkipClient
-import mihon.feature.media.core.OpenSubtitlesAddon
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource as composeString
@@ -85,7 +84,7 @@ class PlayerActivity : BaseActivity() {
         val client = graph.networkHelper.client
         val http = OkHttpMediaHttp(client)
         val aniSkip = AniSkipClient(http)
-        val openSubtitles = OpenSubtitlesAddon(http)
+        val stremio = graph.stremioProvider
         PlayerViewModel.Factory {
             PlayerViewModel(
                 session = session,
@@ -93,7 +92,7 @@ class PlayerActivity : BaseActivity() {
                 settings = graph.playerPreferences.snapshot(metered = isMetered()),
                 subtitleFetcher = HttpSubtitleFetcher(applicationContext, client),
                 skipTimes = aniSkip::skipTimes,
-                openSubtitles = openSubtitles::subtitles,
+                openSubtitles = { imdbId, season, episode, file -> stremio.subtitles(imdbId, season, episode, file) },
             )
         }
     }

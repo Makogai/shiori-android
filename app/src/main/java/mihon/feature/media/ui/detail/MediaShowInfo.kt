@@ -37,6 +37,9 @@ class MediaShowInfo(network: NetworkHelper) {
     private val cache = object : LinkedHashMap<String, ShowInfo>(32, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ShowInfo>?) = size > 40
     }
+    private val aniZipCache = object : LinkedHashMap<String, String>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 20
+    }
 
     suspend fun anime(anilistId: Long?, malId: Long?, title: String?): ShowInfo {
         val key = "a:$anilistId:$malId:$title"
@@ -55,19 +58,26 @@ class MediaShowInfo(network: NetworkHelper) {
         return ShowInfo(cinemeta = meta).also { if (meta != null) synchronized(cache) { cache[key] = it } }
     }
 
-    private suspend fun aniZip(anilistId: Long?, malId: Long?): Map<Int, EpisodeExtra> {
+    private suspend fun aniZip(anilistId: Long?, malId: Long?): Map<Int, EpisodeExtra> =
+        aniZipJson(anilistId, malId)?.let(EpisodeExtras::fromAniZip).orEmpty()
+
+    /** ani.zip's mappings for an entry (null when it has none or can't be reached), kept for the app run. */
+    suspend fun aniZipJson(anilistId: Long?, malId: Long?): String? {
         val query = when {
             anilistId != null -> "anilist_id=$anilistId"
             malId != null -> "mal_id=$malId"
-            else -> return emptyMap()
+            else -> return null
         }
+        synchronized(aniZipCache) { aniZipCache[query] }?.let { return it }
         return try {
             val response = http.get("https://api.ani.zip/mappings?$query", emptyMap())
-            if (response.status == 200) EpisodeExtras.fromAniZip(response.body) else emptyMap()
+            response.body.takeIf {
+                response.status == 200
+            }?.also { synchronized(aniZipCache) { aniZipCache[query] = it } }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            emptyMap()
+            null
         }
     }
 }

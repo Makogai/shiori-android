@@ -56,6 +56,8 @@ import mihon.feature.media.tracking.SyncState
 import mihon.feature.media.tracking.TrackBadge
 import mihon.feature.media.tracking.TrackRow
 import mihon.feature.media.tracking.TrackingTexts
+import mihon.feature.media.tracking.TvEpisodeCode
+import shiori.domain.media.model.MediaKind
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.GroupedDivider
 import tachiyomi.presentation.core.components.GroupedRow
@@ -144,10 +146,15 @@ fun TrackingChips(
 private fun TrackChip(row: TrackRow, onClick: () -> Unit) {
     val failed = row.meta.state == SyncState.FAILED
     val track = row.track
-    val progress = if (track.totalEpisodes > 0) {
-        "${track.lastEpisodeSeen.toInt()}/${track.totalEpisodes}"
-    } else {
-        track.lastEpisodeSeen.toInt().toString()
+    val progress = when (row.kind) {
+        // "[TR] Watching · S1E5 ✓"; a movie's status says it all.
+        MediaKind.TV -> TvEpisodeCode.label(track.lastEpisodeSeen.toInt())
+        MediaKind.MOVIE -> null
+        else -> if (track.totalEpisodes > 0) {
+            "${track.lastEpisodeSeen.toInt()}/${track.totalEpisodes}"
+        } else {
+            track.lastEpisodeSeen.toInt().toString()
+        }
     }
     val parts = listOfNotNull(
         stringResource(TrackingTexts.status(row.status)),
@@ -316,25 +323,7 @@ private fun TrackerSection(
             }
         }
         GroupedDivider(startInset = 16.dp)
-        val episode = row.track.lastEpisodeSeen.toInt()
-        val total = row.track.totalEpisodes.toInt()
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        ) {
-            Text(
-                text = if (total > 0) {
-                    stringResource(MR.strings.media_track_episode_of, episode, total)
-                } else {
-                    stringResource(MR.strings.media_track_episode_n, episode)
-                },
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.weight(1f),
-            )
-            StepButton("−", enabled = episode > 0) { onProgress(episode - 1) }
-            Spacer(Modifier.width(8.dp))
-            StepButton("+", enabled = total == 0 || episode < total) { onProgress(episode + 1) }
-        }
+        ProgressRow(row, onProgress)
         val dates = listOfNotNull(
             row.track.startDate.takeIf {
                 it > 0
@@ -379,6 +368,50 @@ private fun TrackerSection(
             chevron = false,
             onClick = onRemove,
         )
+    }
+}
+
+/** The episode stepper: "Episode 5 of 28", "S1E5" (steps within the season) or a movie's Watched / Not watched. */
+@Composable
+private fun ProgressRow(row: TrackRow, onProgress: (Int) -> Unit) {
+    val episode = row.track.lastEpisodeSeen.toInt()
+    val total = row.track.totalEpisodes.toInt()
+    val text = when (row.kind) {
+        MediaKind.MOVIE -> stringResource(
+            if (episode >= 1) MR.strings.tv_track_watched else MR.strings.tv_track_not_watched,
+        )
+        MediaKind.TV -> TvEpisodeCode.label(episode) ?: stringResource(MR.strings.media_track_episode_n, 0)
+        else -> if (total > 0) {
+            stringResource(MR.strings.media_track_episode_of, episode, total)
+        } else {
+            stringResource(MR.strings.media_track_episode_n, episode)
+        }
+    }
+    val (minus, plus) = when (row.kind) {
+        MediaKind.MOVIE -> (if (episode >= 1) 0 else null) to (if (episode < 1) 1 else null)
+        MediaKind.TV -> {
+            val season = TvEpisodeCode.season(episode).coerceAtLeast(1)
+            val number = TvEpisodeCode.episode(episode)
+            val down = if (number > 1) {
+                TvEpisodeCode.encode(season, number - 1)
+            } else if (episode > 0) {
+                0
+            } else {
+                null
+            }
+            val up = if (total == 0 || episode < total) TvEpisodeCode.encode(season, number + 1) else null
+            down to up
+        }
+        else -> (if (episode > 0) episode - 1 else null) to (if (total == 0 || episode < total) episode + 1 else null)
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+    ) {
+        Text(text = text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        StepButton("−", enabled = minus != null) { minus?.let(onProgress) }
+        Spacer(Modifier.width(8.dp))
+        StepButton("+", enabled = plus != null) { plus?.let(onProgress) }
     }
 }
 

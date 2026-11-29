@@ -56,8 +56,13 @@ import mihon.feature.media.discover.CatalogLibrary
 import mihon.feature.media.discover.CatalogMatcher
 import mihon.feature.media.discover.DiscoverPreferences
 import mihon.feature.media.runtime.MediaSourceManager
+import mihon.feature.media.stremio.StremioAddonManager
+import mihon.feature.media.stremio.StremioPreferences
+import mihon.feature.media.stremio.StremioProvider
 import mihon.feature.media.tracking.MediaTrackingManager
 import mihon.feature.media.tracking.MediaTrackingPreferences
+import mihon.feature.media.tracking.tv.TvRecommendations
+import mihon.feature.media.tracking.tv.TvTrackers
 import mihon.feature.media.ui.MediaPreferences
 import mihon.feature.media.ui.detail.MediaPlaybackLauncher
 import mihon.feature.media.ui.detail.MediaSync
@@ -142,7 +147,12 @@ interface AppGraph : ViewModelGraph {
     val mediaSync: MediaSync
     val mediaTrackingManager: MediaTrackingManager
     val mediaTrackingPreferences: MediaTrackingPreferences
+    val tvTrackers: TvTrackers
+    val tvRecommendations: TvRecommendations
     val discoverPreferences: DiscoverPreferences
+    val stremioPreferences: StremioPreferences
+    val stremioAddonManager: StremioAddonManager
+    val stremioProvider: StremioProvider
     val catalogMatcher: CatalogMatcher
     val catalogLibrary: CatalogLibrary
     val aniListCatalogClient: AniListCatalogClient

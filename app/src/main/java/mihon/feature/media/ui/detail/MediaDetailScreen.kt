@@ -184,11 +184,7 @@ class MediaDetailScreen(
         LaunchedEffect(catchUp) {
             if (catchUp == null) return@LaunchedEffect
             val result = snackbar.showSnackbar(
-                message = context.stringResource(
-                    MR.strings.media_track_catch_up,
-                    catchUp.trackerName,
-                    catchUp.remoteProgress,
-                ),
+                message = TrackingTexts.catchUp(context, catchUp),
                 actionLabel = context.stringResource(MR.strings.media_track_catch_up_action),
                 withDismissAction = true,
                 duration = SnackbarDuration.Indefinite,
@@ -359,7 +355,11 @@ class MediaDetailScreen(
 
         pickerFor?.let { row ->
             StreamPickerSheet(
-                episodeTitle = episodeLabel(row.season, row.number),
+                episodeTitle = if (state.isMovie) {
+                    state.detail?.item?.title ?: state.media?.title ?: title.orEmpty()
+                } else {
+                    episodeLabel(row.season, row.number)
+                },
                 load = { viewModel.streams(row) },
                 onDismissRequest = { pickerFor = null },
                 onPick = { stream ->

@@ -62,7 +62,7 @@ android {
     defaultConfig {
         applicationId = if (shioriSocial) "app.mihon.friends" else "app.shiori"
 
-        versionCode = 53
+        versionCode = 54
         versionName = "0.21.3"
 
         buildConfigField("boolean", "TELEMETRY_INCLUDED", "${Config.includeTelemetry}")
@@ -73,6 +73,16 @@ android {
         buildConfigField("String", "SHIORI_APK_ASSET", "\"$apkAsset\"")
         buildConfigField("String", "FRIENDS_SUPABASE_URL", "\"${friendsProperty("friends.supabaseUrl").trimEnd('/')}\"")
         buildConfigField("String", "FRIENDS_SUPABASE_KEY", "\"${friendsProperty("friends.supabaseKey")}\"")
+        // Movies & TV tracking: public client ids (Trakt logs in with PKCE, Simkl with a PIN; neither has a secret here)
+        buildConfigField("String", "TRAKT_CLIENT_ID", "\"nPyMAMtI9Gyh_0R0r2IGiR-7pDtmsfOUfCTg07-Ftb0\"")
+        buildConfigField(
+            "String",
+            "SIMKL_CLIENT_ID",
+            "\"bea5702c4608d728052096ea3e16018078ca0af4ac9845a1098596bda9bca096\"",
+        )
+        // Optional TMDB read token for posters and recommendations: -Pshiori.tmdbReadToken=...; empty turns TMDB off
+        val tmdbReadToken = providers.gradleProperty("shiori.tmdbReadToken").orNull?.trim().orEmpty()
+        buildConfigField("String", "TMDB_READ_TOKEN", "\"$tmdbReadToken\"")
 
         // The brand is Yorin; app IDs, update repo and APK asset names above keep their Shiori names (RELEASING-SHIORI.md)
         resValue("string", "launcher_name", if (shioriSocial) "Yorin Friends" else "Yorin")

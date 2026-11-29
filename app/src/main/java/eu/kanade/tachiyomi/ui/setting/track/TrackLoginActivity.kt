@@ -5,10 +5,12 @@ import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
 import eu.kanade.tachiyomi.data.track.comick.ComickMissingScopesException
 import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
+import mihon.app.di.appGraph
 import tachiyomi.core.common.util.system.logcat
 
 class TrackLoginActivity : BaseOAuthLoginActivity() {
@@ -36,6 +38,7 @@ class TrackLoginActivity : BaseOAuthLoginActivity() {
                 "myanimelist-auth" -> handleMyAnimeList(data["code"])
                 "shikimori-auth" -> handleShikimori(data["code"])
                 "hikka-auth" -> handleHikka(data["reference"])
+                "trakt-auth" -> handleTrakt(data["code"], data["state"])
             }
             returnToSettings()
         }
@@ -109,6 +112,18 @@ class TrackLoginActivity : BaseOAuthLoginActivity() {
             trackerManager.shikimori.login(code)
         } else {
             trackerManager.shikimori.logout()
+        }
+    }
+
+    private suspend fun handleTrakt(code: String?, state: String?) {
+        if (code == null) return
+        try {
+            appGraph.tvTrackers.trakt.login(code, state)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "Trakt login failed" }
+            withContext(Dispatchers.Main) { this@TrackLoginActivity.toast(e.message, Toast.LENGTH_LONG) }
         }
     }
 

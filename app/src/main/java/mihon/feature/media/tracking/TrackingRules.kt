@@ -4,6 +4,7 @@ import eu.kanade.tachiyomi.data.track.anime.AnimeListEntry
 import eu.kanade.tachiyomi.data.track.anime.AnimeStatus
 import mihon.feature.media.core.EpisodeMapper
 import shiori.domain.media.model.MediaEpisode
+import shiori.domain.media.model.MediaKind
 import shiori.domain.media.model.MediaTrack
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -78,17 +79,33 @@ object TrackingRules {
         return if (mapper == null) whole else mapper.resolveSourceNumber(whole)
     }
 
+    /** [trackerEpisode] for an entry of [kind]: Movies & TV use [TvEpisodeCode]. */
+    fun trackerEpisode(kind: MediaKind, number: Double, season: Double, mapper: EpisodeMapper?): Int? = when (kind) {
+        MediaKind.TV, MediaKind.MOVIE -> TvEpisodeCode.of(kind, number, season)
+        else -> trackerEpisode(number, season, mapper)
+    }
+
     /** The highest tracker episode the user has watched locally. */
-    fun localProgress(episodes: List<MediaEpisode>, mapper: EpisodeMapper?): Int =
+    fun localProgress(
+        episodes: List<MediaEpisode>,
+        mapper: EpisodeMapper?,
+        kind: MediaKind = MediaKind.ANIME,
+    ): Int =
         episodes.filter { it.seen }
-            .mapNotNull { trackerEpisode(it.episodeNumber, it.seasonNumber, mapper) }
+            .mapNotNull { trackerEpisode(kind, it.episodeNumber, it.seasonNumber, mapper) }
             .maxOrNull() ?: 0
 
     /** The unwatched local episodes up to [remoteProgress], which a "tracker is ahead" catch-up marks watched. */
-    fun catchUpEpisodes(episodes: List<MediaEpisode>, remoteProgress: Int, mapper: EpisodeMapper?): List<MediaEpisode> =
+    fun catchUpEpisodes(
+        episodes: List<MediaEpisode>,
+        remoteProgress: Int,
+        mapper: EpisodeMapper?,
+        kind: MediaKind = MediaKind.ANIME,
+    ): List<MediaEpisode> =
         episodes.filter { episode ->
             if (episode.seen) return@filter false
-            val number = trackerEpisode(episode.episodeNumber, episode.seasonNumber, mapper) ?: return@filter false
+            val number = trackerEpisode(kind, episode.episodeNumber, episode.seasonNumber, mapper)
+                ?: return@filter false
             number <= remoteProgress
         }
 
@@ -99,13 +116,25 @@ object TrackingRules {
         title = remote.title.ifBlank { local.title },
         lastEpisodeSeen = remote.progress.toDouble(),
         totalEpisodes = remote.totalEpisodes.toLong().takeIf { it > 0 } ?: local.totalEpisodes,
-        status = remote.status.value,
-        score = remote.score,
+        status = keptStatus(local, remote).value,
+        score = if (remote.score < 0) local.score else remote.score,
         remoteUrl = remote.remoteUrl.ifBlank { local.remoteUrl },
-        startDate = remote.startDate,
-        finishDate = remote.finishDate,
+        startDate = if (remote.startDate < 0) local.startDate else remote.startDate,
+        finishDate = if (remote.finishDate < 0) local.finishDate else remote.finishDate,
         private = remote.private,
     )
+
+    /** Trakt's history-derived status can't say On hold, Dropped or Rewatching; a local one of those stays. */
+    private fun keptStatus(local: MediaTrack, remote: AnimeListEntry): AnimeStatus {
+        if (!remote.statusDerived) return remote.status
+        val mine = AnimeStatus.from(local.status) ?: return remote.status
+        return when {
+            mine == AnimeStatus.ON_HOLD || mine == AnimeStatus.DROPPED ->
+                if (remote.status == AnimeStatus.COMPLETED) remote.status else mine
+            mine == AnimeStatus.REWATCHING && remote.status == AnimeStatus.COMPLETED -> mine
+            else -> remote.status
+        }
+    }
 
     /** Whether the fields both sides keep differ. */
     fun differs(a: MediaTrack, b: MediaTrack): Boolean =
@@ -131,6 +160,8 @@ object TrackingRules {
         val incoming = fromRemote(local, remote)
         if (!differs(local, incoming)) return if (pendingLocal) Merge.PushLocal else Merge.Same
         if (!pendingLocal) return Merge.TakeRemote(incoming)
+        // History trackers (Trakt) only move forward: plays made elsewhere are never removed by an older change.
+        if (remote.statusDerived && remote.progress > local.lastEpisodeSeen) return Merge.TakeRemote(incoming)
         return if (remote.updatedAt > localUpdatedAt) Merge.TakeRemote(incoming) else Merge.PushLocal
     }
 

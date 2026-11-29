@@ -1,6 +1,7 @@
 package mihon.feature.media.ui.browse
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +30,8 @@ import mihon.app.di.appGraph
 import mihon.feature.media.discover.schedule.ScheduleScreen
 import mihon.feature.media.discover.ui.DiscoverContent
 import mihon.feature.media.runtime.InstalledMediaSource
+import mihon.feature.media.stremio.ui.StremioSourcesList
+import mihon.feature.media.stremio.ui.TvDiscoverContent
 import mihon.feature.media.ui.MediaChips
 import mihon.feature.media.ui.MediaMode
 import mihon.feature.media.ui.UnverifiedBadge
@@ -53,8 +56,8 @@ import tachiyomi.presentation.core.theme.GroupedSection
 import tachiyomi.presentation.core.util.collectAsState as collectPreferenceAsState
 
 /**
- * The Browse tab in a media mode. Anime has a Discover · Sources segment (the last one is remembered); Movies & TV
- * shows the Stremio placeholder.
+ * The Browse tab in a media mode: a Discover · Sources segment (the last one is remembered). Anime's sources are
+ * the installed media sources, Movies & TV's the Stremio add-ons.
  */
 @Composable
 fun MediaBrowseScreen(mode: MediaMode) {
@@ -63,7 +66,7 @@ fun MediaBrowseScreen(mode: MediaMode) {
     LaunchedEffect(Unit) { (context as? MainActivity)?.ready = true }
     val discoverPreferences = context.appGraph.discoverPreferences
     val segment by discoverPreferences.browseSegment.collectPreferenceAsState()
-    val discover = mode == MediaMode.ANIME && segment == 0
+    val discover = segment == 0
 
     Scaffold(
         topBarScrollBehavior = tabRootScrollBehavior(),
@@ -73,7 +76,7 @@ fun MediaBrowseScreen(mode: MediaMode) {
                 largeTitle = true,
                 scrollBehavior = scrollBehavior,
                 actions = {
-                    if (discover) {
+                    if (discover && mode == MediaMode.ANIME) {
                         IconButton(onClick = { navigator.push(ScheduleScreen()) }) {
                             Icon(
                                 MaterialSymbols.Rounded.CalendarMonth,
@@ -81,38 +84,36 @@ fun MediaBrowseScreen(mode: MediaMode) {
                             )
                         }
                     }
-                    IconButton(onClick = { navigator.push(MediaExtensionsScreen()) }) {
+                    IconButton(
+                        onClick = {
+                            navigator.push(MediaExtensionsScreen(if (mode == MediaMode.MOVIES_TV) 1 else 0))
+                        },
+                    ) {
                         Icon(
                             MaterialSymbols.RoundedFilled.Extension,
                             contentDescription = stringResource(MR.strings.media_extensions_title),
                         )
                     }
                 },
-                bottomContent = if (mode == MediaMode.ANIME) {
-                    {
-                        SegmentedPicker(
-                            options = listOf(
-                                stringResource(MR.strings.discover_title),
-                                stringResource(MR.strings.media_segment_sources),
-                            ),
-                            selectedIndex = segment.coerceIn(0, 1),
-                            onSelect = discoverPreferences.browseSegment::set,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp),
-                        )
-                    }
-                } else {
-                    null
+                bottomContent = {
+                    SegmentedPicker(
+                        options = listOf(
+                            stringResource(MR.strings.discover_title),
+                            stringResource(MR.strings.media_segment_sources),
+                        ),
+                        selectedIndex = segment.coerceIn(0, 1),
+                        onSelect = discoverPreferences.browseSegment::set,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp),
+                    )
                 },
             )
         },
     ) { padding ->
         when {
-            mode == MediaMode.MOVIES_TV -> EmptyScreen(
-                message = stringResource(MR.strings.media_stremio_coming),
-                description = stringResource(MR.strings.media_stremio_coming_description),
-                icon = MaterialSymbols.Rounded.Hub,
-                modifier = Modifier.padding(padding),
-            )
+            mode == MediaMode.MOVIES_TV && discover -> TvDiscoverContent(padding)
+            mode == MediaMode.MOVIES_TV -> StremioSourcesList(Modifier.padding(padding)) {
+                navigator.push(MediaExtensionsScreen(1))
+            }
             discover -> DiscoverContent(padding)
             else -> MediaSourcesList(Modifier.padding(padding)) { navigator.push(MediaExtensionsScreen()) }
         }

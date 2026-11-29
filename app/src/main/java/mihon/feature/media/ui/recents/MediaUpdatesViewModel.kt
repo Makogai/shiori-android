@@ -8,6 +8,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import eu.kanade.tachiyomi.data.track.anime.AnimeTrackers
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.ui.player.OkHttpMediaHttp
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,10 +20,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mihon.feature.media.core.AniListAiring
 import mihon.feature.media.core.NextAiring
+import mihon.feature.media.tracking.TvEpisodeCode
+import mihon.feature.media.tracking.tv.TvTrackers
 import mihon.feature.media.ui.MediaMode
 import mihon.feature.media.update.MediaUpdateJob
+import shiori.domain.media.model.Media
+import shiori.domain.media.model.MediaKind
 import shiori.domain.media.repository.MediaEpisodeRepository
 import shiori.domain.media.repository.MediaRepository
+import shiori.domain.media.repository.MediaTrackRepository
 
 /** Recents › Updates in a media mode: new episodes by day, then AniList's upcoming ones. */
 @Inject
@@ -32,6 +38,8 @@ class MediaUpdatesViewModel(
     private val context: Context,
     private val mediaRepository: MediaRepository,
     private val episodeRepository: MediaEpisodeRepository,
+    private val trackRepository: MediaTrackRepository,
+    private val tvTrackers: TvTrackers,
     network: NetworkHelper,
 ) : ViewModel() {
 
@@ -69,7 +77,12 @@ class MediaUpdatesViewModel(
                 }
                 .toMap()
             val next = cachedAiring(anilist.keys.toList())
-            _state.update { it.copy(upcoming = MediaUpdates.upcoming(anilist, next, System.currentTimeMillis())) }
+            val fromAniList = MediaUpdates.upcoming(anilist, next, System.currentTimeMillis())
+            _state.update { it.copy(upcoming = fromAniList) }
+            val fromTrakt = traktUpcoming(media.filter { it.kind == MediaKind.TV })
+            if (fromTrakt.isNotEmpty()) {
+                _state.update { it.copy(upcoming = (fromAniList + fromTrakt).sortedBy { item -> item.airingAtMs }) }
+            }
         }
     }
 
@@ -79,6 +92,23 @@ class MediaUpdatesViewModel(
         groups.mapNotNull { (bucket, items) ->
             items.filter { it.media.kind in mode.kinds }.takeIf { it.isNotEmpty() }?.let { bucket to it }
         }
+
+    /** TV shows tracked on Trakt: the next episode from their watched progress, when it hasn't aired yet. */
+    private suspend fun traktUpcoming(shows: List<Media>): List<UpcomingItem> {
+        if (shows.isEmpty() || !tvTrackers.traktAccount.isLoggedIn) return emptyList()
+        val now = System.currentTimeMillis()
+        val tracks = trackRepository.getByMediaIds(shows.map { it.id })
+        return shows.take(TRAKT_UPCOMING_MAX).mapNotNull { show ->
+            val traktId = tracks[show.id]?.firstOrNull { it.trackerId == AnimeTrackers.TRAKT }?.remoteId
+                ?: return@mapNotNull null
+            val cached = traktCache[traktId]?.takeIf { now - it.first < AIRING_TTL_MS }
+            val next = cached?.second ?: runCatching { tvTrackers.trakt.nextEpisode(traktId) }.getOrNull()
+                .also { traktCache[traktId] = now to it }
+            val (code, airsAt) = next ?: return@mapNotNull null
+            if (airsAt <= now) return@mapNotNull null
+            UpcomingItem(show, TvEpisodeCode.episode(code), airsAt, TvEpisodeCode.label(code))
+        }
+    }
 
     private suspend fun cachedAiring(ids: List<Int>): List<NextAiring> {
         val now = System.currentTimeMillis()
@@ -92,5 +122,8 @@ class MediaUpdatesViewModel(
 
         /** AniList is rate-limited; switching tabs shouldn't ask again every time. */
         private var airingCache: Triple<Set<Int>, Long, List<NextAiring>>? = null
+
+        private const val TRAKT_UPCOMING_MAX = 40
+        private val traktCache = java.util.concurrent.ConcurrentHashMap<Long, Pair<Long, Pair<Int, Long>?>>()
     }
 }

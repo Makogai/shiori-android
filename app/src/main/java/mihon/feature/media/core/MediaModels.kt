@@ -92,4 +92,17 @@ data class MediaStream(
     val audioLang: String? = null,
     val subtitles: List<SubtitleRef> = emptyList(),
     val skips: List<SkipSegment> = emptyList(),
+    /** What the stream says about its file, for subtitle add-ons that match releases. */
+    val file: VideoFileHints? = null,
+    /** The source's own line about this stream (release name, size), shown in the picker. */
+    val detail: String? = null,
+    /** Streams of one release group: the next episode prefers the group the user is watching. */
+    val bingeGroup: String? = null,
+)
+
+/** A stream's file name, size and OpenSubtitles hash, when its source knows them. */
+data class VideoFileHints(
+    val filename: String? = null,
+    val videoSize: Long? = null,
+    val videoHash: String? = null,
 )

@@ -3,6 +3,7 @@ package mihon.feature.media.tracking
 import android.content.Context
 import eu.kanade.tachiyomi.data.track.anime.AnimeStatus
 import eu.kanade.tachiyomi.ui.player.PlayerNotice
+import shiori.domain.media.model.MediaKind
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
 
@@ -10,6 +11,7 @@ object TrackingTexts {
 
     fun text(context: Context, notice: TrackingNotice): String {
         val names = notice.trackerNames.joinToString(", ")
+        tvText(context, notice, names)?.let { return it }
         return when (notice.kind) {
             TrackingNotice.Kind.UPDATED ->
                 notice.episode
@@ -21,6 +23,33 @@ object TrackingTexts {
             TrackingNotice.Kind.ASK -> context.stringResource(MR.strings.media_track_ask, names, notice.episode ?: 0)
         }
     }
+
+    /** "Trakt updated · S1E5", "Trakt updated · Watched again", "Update Simkl to S2E1?". */
+    private fun tvText(context: Context, notice: TrackingNotice, names: String): String? {
+        if (notice.mediaKind != MediaKind.TV && notice.mediaKind != MediaKind.MOVIE) return null
+        val label = notice.episode?.let { TvEpisodeCode.progressLabel(notice.mediaKind, it) }
+            ?: context.stringResource(MR.strings.tv_track_watched)
+        return when (notice.kind) {
+            TrackingNotice.Kind.UPDATED -> when {
+                notice.playAdded -> context.stringResource(MR.strings.tv_track_watched_again, names)
+                else -> context.stringResource(MR.strings.tv_track_episode, names, label)
+            }
+            TrackingNotice.Kind.ASK -> context.stringResource(MR.strings.tv_track_ask, names, label)
+            else -> null
+        }
+    }
+
+    /** "AniList is at episode 7" / "Trakt is at S2E3". */
+    fun catchUp(context: Context, catchUp: CatchUp): String =
+        if (catchUp.kind == MediaKind.TV) {
+            context.stringResource(
+                MR.strings.tv_track_catch_up,
+                catchUp.trackerName,
+                TvEpisodeCode.label(catchUp.remoteProgress).orEmpty(),
+            )
+        } else {
+            context.stringResource(MR.strings.media_track_catch_up, catchUp.trackerName, catchUp.remoteProgress)
+        }
 
     /** The notice's button; [canLogIn] is false where Settings can't be opened (the player). */
     fun action(context: Context, notice: TrackingNotice, canLogIn: Boolean): String? = when (notice.kind) {
