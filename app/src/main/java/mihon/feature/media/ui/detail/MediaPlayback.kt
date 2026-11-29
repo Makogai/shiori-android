@@ -3,6 +3,9 @@ package mihon.feature.media.ui.detail
 import eu.kanade.tachiyomi.ui.player.PlaybackSession
 import eu.kanade.tachiyomi.ui.player.PlayerEpisode
 import eu.kanade.tachiyomi.ui.player.PlayerMediaKind
+import eu.kanade.tachiyomi.ui.player.PlayerNotice
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import mihon.feature.media.core.MediaStream
 import mihon.feature.media.core.StreamKind
 import mihon.feature.media.ui.library.MediaLibraryGrouping
@@ -10,6 +13,14 @@ import shiori.domain.media.model.Media
 import shiori.domain.media.model.MediaEpisode
 import shiori.domain.media.model.MediaKind
 import shiori.domain.media.repository.MediaEpisodeRepository
+
+/** Per-title subtitle and audio language: what was stored, and where new picks go. */
+class TrackMemory(
+    val subtitle: String? = null,
+    val audio: String? = null,
+    val onSubtitle: (String) -> Unit = {},
+    val onAudio: (String) -> Unit = {},
+)
 
 /** Turns stored episodes into a [PlaybackSession] whose hooks write the media database. */
 object MediaPlayback {
@@ -49,6 +60,7 @@ object MediaPlayback {
      * @param resolve the source's `getVideoSources(episodeUrl, {category})`.
      * @param chosen a stream picked in the source picker; it is tried first for the start episode.
      * @param onStreamChosen remembers the label and kind the user ends up on for this title.
+     * @param onEpisodeWatched runs after the episode is stored as watched (tracker updates).
      */
     fun session(
         media: Media,
@@ -62,11 +74,18 @@ object MediaPlayback {
         incognito: Boolean,
         chosen: MediaStream? = null,
         onStreamChosen: (MediaStream) -> Unit = {},
+        imdbId: String? = null,
+        memory: TrackMemory = TrackMemory(),
+        onEpisodeWatched: suspend (MediaEpisode) -> Unit = {},
+        notices: Flow<PlayerNotice?> = flowOf(null),
+        onNoticeAction: suspend (PlayerNotice) -> Unit = {},
+        onNoticeDismiss: (PlayerNotice) -> Unit = {},
         now: () -> Long = System::currentTimeMillis,
     ): PlaybackSession {
         val ordered = MediaLibraryGrouping.ordered(episodes)
         val start = startEpisode(ordered, startEpisodeId) ?: error("No episodes")
         val urls = ordered.associate { it.id.toString() to it.url }
+        val byId = ordered.associateBy { it.id.toString() }
         // Progress writes after the watched threshold must not clear `seen` again.
         val watched = ordered.filter { it.seen }.mapTo(mutableSetOf()) { it.id.toString() }
         val positions = ordered.associate { it.id.toString() to (it.positionMs to it.durationMs) }.toMutableMap()
@@ -75,7 +94,7 @@ object MediaPlayback {
             mediaId = media.id.toString(),
             title = media.title,
             kind = playerKind(media.kind),
-            episodes = ordered.map { playerEpisode(it, media.backgroundUrl) },
+            episodes = ordered.map { playerEpisode(it) },
             startEpisodeId = start.id.toString(),
             resolve = { episode ->
                 val streams = resolve(urls.getValue(episode.id), category)
@@ -91,13 +110,25 @@ object MediaPlayback {
                 watched += episode.id
                 val (position, duration) = positions[episode.id] ?: (episode.positionMs to episode.durationMs)
                 repository.updateProgress(episode.id.toLong(), true, position, duration)
+                byId[episode.id]?.let { onEpisodeWatched(it) }
             },
             onHistory = { episode -> repository.upsertHistory(episode.id.toLong(), now(), 0) },
             onStreamChosen = { _, stream -> onStreamChosen(stream) },
+            onSubtitleChosen = memory.onSubtitle,
+            onAudioChosen = memory.onAudio,
             malId = malId,
+            imdbId = imdbId,
+            rememberedSubtitle = memory.subtitle?.takeIf { it.isNotBlank() },
+            rememberedAudio = memory.audio?.takeIf { it.isNotBlank() },
             preferredKind = streamKind(category),
             rememberedLabel = rememberedLabel?.takeIf { it.isNotBlank() },
             incognito = incognito,
+            posterUrl = media.thumbnailUrl,
+            backdropUrl = media.backgroundUrl,
+            description = media.description,
+            notices = notices,
+            onNoticeAction = onNoticeAction,
+            onNoticeDismiss = onNoticeDismiss,
         )
     }
 }

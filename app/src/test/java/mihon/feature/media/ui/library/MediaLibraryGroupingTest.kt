@@ -31,7 +31,8 @@ class MediaLibraryGroupingTest {
         val entry = MediaLibraryGrouping.entry(media(1), episodes, listOf(MediaHistory(1, 2, 500, 0)), emptyList())
         entry.total shouldBe 3
         entry.seen shouldBe 2
-        entry.newEpisodes shouldBe 1
+        // All from the first sync: none of them is new.
+        entry.newEpisodes shouldBe 0
         entry.resume?.id shouldBe 3
         entry.lastWatched shouldBe 500
         entry.autoStatus shouldBe WatchStatus.WATCHING

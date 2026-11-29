@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import mihon.feature.media.tracking.MediaTrackingManager
 import mihon.feature.media.ui.MediaPreferences
 import shiori.domain.media.model.Media
 import shiori.domain.media.model.MediaCategory
@@ -34,6 +35,7 @@ class MediaLibraryViewModel(
     private val episodeRepository: MediaEpisodeRepository,
     private val categoryRepository: MediaCategoryRepository,
     private val preferences: MediaPreferences,
+    private val tracking: MediaTrackingManager,
 ) : ViewModel() {
 
     data class State(
@@ -52,7 +54,7 @@ class MediaLibraryViewModel(
     init {
         viewModelScope.launch {
             seedCategories()
-            combine(mediaRepository.getFavoritesAsFlow(), refreshes) { favorites, _ -> favorites }
+            combine(mediaRepository.getFavoritesAsFlow(), refreshes, tracking.revision) { favorites, _, _ -> favorites }
                 .collect { favorites -> load(favorites) }
         }
     }
@@ -66,13 +68,14 @@ class MediaLibraryViewModel(
         val history = episodeRepository.getHistoryByMediaIds(ids)
         val categories = categoryRepository.getAll()
         val assigned = categoryRepository.getByMediaIds(ids)
+        val badges = tracking.badges(ids)
         val entries = favorites.map { media ->
             MediaLibraryGrouping.entry(
                 media = media,
                 episodes = episodes[media.id].orEmpty(),
                 history = history[media.id].orEmpty(),
                 categoryIds = assigned[media.id].orEmpty().map { it.id },
-            )
+            ).copy(trackBadge = badges[media.id])
         }
         _state.value = State(
             loading = false,

@@ -10,9 +10,14 @@ import dev.zacsweers.metro.AssistedInject
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
+import eu.kanade.tachiyomi.data.track.anime.AnimeSearchResult
+import eu.kanade.tachiyomi.data.track.anime.AnimeStatus
+import eu.kanade.tachiyomi.data.track.anime.AnimeTrackerApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -26,6 +31,11 @@ import mihon.feature.media.runtime.MediaDetail
 import mihon.feature.media.runtime.MediaOptions
 import mihon.feature.media.runtime.MediaSourceHost
 import mihon.feature.media.runtime.MediaSourceManager
+import mihon.feature.media.tracking.CatchUp
+import mihon.feature.media.tracking.MediaTrackingManager
+import mihon.feature.media.tracking.TrackRow
+import mihon.feature.media.tracking.TrackingNotice
+import mihon.feature.media.tracking.TrackingRules
 import mihon.feature.media.ui.MediaPreferences
 import mihon.feature.media.ui.library.MediaLibraryGrouping
 import shiori.domain.media.model.Media
@@ -89,6 +99,7 @@ class MediaDetailViewModel(
     private val sync: MediaSync,
     private val launcher: MediaPlaybackLauncher,
     private val preferences: MediaPreferences,
+    private val tracking: MediaTrackingManager,
 ) : ViewModel() {
 
     @AssistedFactory
@@ -109,6 +120,13 @@ class MediaDetailViewModel(
         val dubAvailable: Boolean = false,
         val sourceName: String? = null,
         val baseUrl: String? = null,
+        val tracks: List<TrackRow> = emptyList(),
+        /** Logged-in anime trackers this entry isn't linked to yet. */
+        val unlinked: List<AnimeTrackerApi> = emptyList(),
+        val personalScore: Int? = null,
+        val catchUp: CatchUp? = null,
+        /** The tracker whose search dialog is open. */
+        val searchFor: AnimeTrackerApi? = null,
     ) {
         val seasons: List<Double> get() = episodes.map { it.season }.filter { it > 0 }.distinct().sorted()
         val visibleEpisodes: List<EpisodeRow>
@@ -138,8 +156,18 @@ class MediaDetailViewModel(
 
     val host: MediaSourceHost? get() = manager.source(sourceId)
 
+    /** A tracker couldn't be linked: its name and the error. */
+    private val _bindFailures = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 4)
+    val bindFailures: SharedFlow<Pair<String, String>> = _bindFailures
+
+    private var pendingSearch: List<AnimeTrackerApi> = emptyList()
+    private var pulled = false
+
+    val trackingNotices get() = tracking.notice
+
     init {
         _state.update { it.copy(category = preferences.preferredCategory(key).get().ifBlank { null }) }
+        viewModelScope.launch { tracking.revision.collect { refreshTracking() } }
         viewModelScope.launch {
             mediaRepository.getByUrlAndSourceId(url, sourceId)?.let { observe(it) }
             load()
@@ -169,6 +197,7 @@ class MediaDetailViewModel(
                         episodes = if (state.media == null) remoteEpisodes.map(EpisodeRow::remote) else state.episodes,
                     )
                 }
+                refreshTracking()
                 // A stored entry gets the source's latest episodes now; others only once the user acts.
                 if (_state.value.media != null) store(null)
             } catch (e: CancellationException) {
@@ -182,6 +211,10 @@ class MediaDetailViewModel(
     private fun observe(media: Media) {
         _state.update { it.copy(media = media) }
         if (observeJob != null) return
+        viewModelScope.launch {
+            refreshTracking()
+            pullTracking(media)
+        }
         observeJob = viewModelScope.launch {
             episodeRepository.getByMediaIdAsFlow(media.id).collect { stored ->
                 val rows = MediaLibraryGrouping.ordered(stored).map(EpisodeRow::stored)
@@ -263,6 +296,143 @@ class MediaDetailViewModel(
         val episode = episodeFor(row) ?: throw IllegalStateException("No episode")
         return launcher.streams(media, episode)
     }
+
+    /** Anime trackers only follow anime; Movies & TV get their own trackers. */
+    private fun isAnime(): Boolean = _state.value.media?.kind?.let { it == MediaKind.ANIME }
+        ?: (MediaSync.kindOf(host?.info, _state.value.detail?.item?.type) == MediaKind.ANIME)
+
+    private suspend fun refreshTracking() {
+        val media = _state.value.media
+        val loggedIn = if (isAnime()) tracking.loggedIn() else emptyList()
+        if (media == null) {
+            _state.update { it.copy(unlinked = loggedIn) }
+            return
+        }
+        val rows = tracking.rows(media.id)
+        val linked = rows.map { it.track.trackerId }.toSet()
+        _state.update { state ->
+            state.copy(
+                tracks = rows,
+                unlinked = loggedIn.filter { it.trackerId !in linked },
+                personalScore = tracking.personalScore(media),
+            )
+        }
+    }
+
+    /** Two-way sync on opening: only for entries the user keeps or watched, so browsing never writes lists. */
+    private suspend fun pullTracking(media: Media) {
+        if (pulled) return
+        pulled = true
+        val keeps = media.favorite || episodeRepository.getByMediaId(media.id).any { it.seen || it.positionMs > 0 }
+        if (!keeps && tracking.rows(media.id).isEmpty()) return
+        val catchUp = try {
+            tracking.pull(media, linkExisting = keeps)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        _state.update { it.copy(catchUp = catchUp) }
+    }
+
+    /** Links every logged-in tracker it can by id, then asks for the rest one search at a time. */
+    fun track() {
+        viewModelScope.launch {
+            val media = try {
+                store(null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@launch
+            }
+            val needsSearch = mutableListOf<AnimeTrackerApi>()
+            _state.value.unlinked.forEach { api ->
+                when (val result = tracking.autoBind(media, api)) {
+                    is MediaTrackingManager.BindResult.Bound -> Unit
+                    MediaTrackingManager.BindResult.NeedsSearch -> needsSearch += api
+                    is MediaTrackingManager.BindResult.Failed ->
+                        _bindFailures.tryEmit(
+                            api.name to (result.error.message ?: result.error::class.simpleName.orEmpty()),
+                        )
+                }
+            }
+            pendingSearch = needsSearch.drop(1)
+            _state.update { it.copy(searchFor = needsSearch.firstOrNull()) }
+        }
+    }
+
+    suspend fun searchTracker(query: String): List<AnimeSearchResult> {
+        val api = _state.value.searchFor ?: return emptyList()
+        return tracking.search(api, query)
+    }
+
+    fun pickSearchResult(result: AnimeSearchResult) {
+        val api = _state.value.searchFor ?: return
+        nextSearch()
+        viewModelScope.launch {
+            val media = _state.value.media ?: return@launch
+            val bound = tracking.bind(media, api, result)
+            if (bound is MediaTrackingManager.BindResult.Failed) {
+                _bindFailures.tryEmit(api.name to (bound.error.message ?: bound.error::class.simpleName.orEmpty()))
+            }
+        }
+    }
+
+    fun nextSearch() {
+        _state.update { it.copy(searchFor = pendingSearch.firstOrNull()) }
+        pendingSearch = pendingSearch.drop(1)
+    }
+
+    /** The trackers to ask about before the first play, or empty. */
+    suspend fun firstPlayPrompt(): List<AnimeTrackerApi> {
+        val media = store(null)
+        return tracking.firstPlayPrompt(media)
+    }
+
+    fun answerPrompt(track: Boolean) {
+        val media = _state.value.media ?: return
+        tracking.markPrompted(media.id)
+        if (track) track()
+    }
+
+    fun setTrackStatus(row: TrackRow, status: AnimeStatus) {
+        tracking.launch {
+            edit(row.track.mediaId, row.track.trackerId) {
+                TrackingRules.withStatus(it, status, System.currentTimeMillis())
+            }
+        }
+    }
+
+    fun setTrackProgress(row: TrackRow, episode: Int) {
+        tracking.launch {
+            edit(row.track.mediaId, row.track.trackerId) {
+                TrackingRules.withProgress(it, episode, System.currentTimeMillis())
+            }
+        }
+    }
+
+    fun setPersonalScore(score: Int?) {
+        val media = _state.value.media ?: return
+        _state.update { it.copy(personalScore = score) }
+        tracking.launch { setScore(media, score) }
+    }
+
+    fun retryTrack(row: TrackRow) = tracking.launch { retry(row.track.mediaId, row.track.trackerId) }
+
+    fun removeTrack(row: TrackRow, alsoRemote: Boolean) {
+        val media = _state.value.media ?: return
+        tracking.launch { unbind(media, row.track.trackerId, alsoRemote) }
+    }
+
+    fun answerCatchUp(apply: Boolean) {
+        val catchUp = _state.value.catchUp ?: return
+        _state.update { it.copy(catchUp = null) }
+        if (apply) tracking.launch { applyCatchUp(catchUp) } else tracking.declineCatchUp(catchUp)
+    }
+
+    fun actOnNotice(notice: TrackingNotice) = tracking.launch { act(notice) }
+
+    fun dismissNotice(notice: TrackingNotice) = tracking.dismiss(notice)
 
     fun shareUrl(): String {
         val base = _state.value.baseUrl?.trimEnd('/')

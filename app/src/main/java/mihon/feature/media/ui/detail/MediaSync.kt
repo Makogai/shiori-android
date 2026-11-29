@@ -9,6 +9,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import mihon.feature.media.runtime.MediaDetail
 import mihon.feature.media.runtime.MediaSourceInfo
+import mihon.feature.media.ui.recents.MediaUpdates
 import shiori.domain.media.model.Media
 import shiori.domain.media.model.MediaEpisode
 import shiori.domain.media.model.MediaExternalId
@@ -68,11 +69,17 @@ class MediaSync(
         return media
     }
 
-    suspend fun syncEpisodes(mediaId: Long, remote: List<RemoteEpisode>, now: Long = System.currentTimeMillis()) {
+    /** @return the episodes that are new for the user: none on a title's first sync. */
+    suspend fun syncEpisodes(
+        mediaId: Long,
+        remote: List<RemoteEpisode>,
+        now: Long = System.currentTimeMillis(),
+    ): List<MediaEpisode> {
         val stored = episodeRepository.getByMediaId(mediaId)
         val diff = diff(mediaId, stored, remote, now)
         if (diff.inserts.isNotEmpty()) episodeRepository.insert(diff.inserts)
         diff.updates.forEach { episodeRepository.update(it) }
+        return MediaUpdates.newInserts(stored, diff.inserts)
     }
 
     data class Diff(val inserts: List<MediaEpisode>, val updates: List<MediaEpisode>)

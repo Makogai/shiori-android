@@ -35,9 +35,26 @@ data class QualityOption(val height: Int?, val label: String, val bitrate: Int =
 @Immutable
 data class AudioOption(val id: String, val label: String, val language: String?)
 
-/** An external subtitle track. Index -1 in [PlayerState.selectedSubtitle] means off. */
+enum class SubtitleOrigin { SOURCE, EMBEDDED, OPENSUBTITLES }
+
+/**
+ * A subtitle track: a file from the source or OpenSubtitles, or a track inside the stream ([embeddedId]). Index -1 in
+ * [PlayerState.selectedSubtitle] means off.
+ */
 @Immutable
-data class SubtitleOption(val ref: SubtitleRef, val label: String)
+data class SubtitleOption(
+    val ref: SubtitleRef,
+    val label: String,
+    val origin: SubtitleOrigin = SubtitleOrigin.SOURCE,
+    val embeddedId: String? = null,
+)
+
+/** OpenSubtitles for this episode: only offered when the title has an IMDb id. */
+enum class OpenSubtitlesStatus { UNAVAILABLE, IDLE, LOADING, LOADED, EMPTY }
+
+/** Two-tap sync: [step] 1 or 2, and the line the user should tap on when they hear it. */
+@Immutable
+data class SubtitleSyncStep(val step: Int, val text: String)
 
 @Immutable
 data class ResumePrompt(val positionMs: Long)
@@ -54,7 +71,10 @@ data class UpNext(
 sealed interface PlayerToast {
     data class TryingNext(val label: String) : PlayerToast
 
-    data class Skipped(val type: mihon.feature.media.core.SkipType) : PlayerToast
+    /** "Skipped intro · Undo" when [segment] is set (auto-skip). */
+    data class Skipped(val type: mihon.feature.media.core.SkipType, val segment: SkipSegment? = null) : PlayerToast
+
+    data object SleepStopped : PlayerToast
 
     data object SubtitleFailed : PlayerToast
 
@@ -71,6 +91,9 @@ data class DeadEnd(val message: String, val triedCount: Int)
 @Immutable
 data class PlayerState(
     val title: String = "",
+    /** Backdrop, else poster: the fallback still and the watch page's ambient colour. */
+    val artworkUrl: String? = null,
+    val description: String? = null,
     val episode: PlayerEpisode? = null,
     val episodes: List<PlayerEpisode> = emptyList(),
     val phase: PlayerPhase = PlayerPhase.IDLE,
@@ -92,7 +115,11 @@ data class PlayerState(
     val subtitles: List<SubtitleOption> = emptyList(),
     val selectedSubtitle: Int = -1,
     val subtitleDelayMs: Long = 0,
+    /** Frame-rate correction from two-tap sync; 1 is none. */
+    val subtitleSkew: Double = 1.0,
     val subtitleLoading: Boolean = false,
+    val subtitleSync: SubtitleSyncStep? = null,
+    val openSubtitles: OpenSubtitlesStatus = OpenSubtitlesStatus.UNAVAILABLE,
 
     val skipSegments: List<SkipSegment> = emptyList(),
     val skipPill: SkipSegment? = null,
@@ -101,6 +128,9 @@ data class PlayerState(
     val deadEnd: DeadEnd? = null,
     /** A short message, cleared after a few seconds. */
     val toast: PlayerToast? = null,
+    val sleepTimer: SleepTimer? = null,
+    /** Left on a minutes timer, refreshed with the position. */
+    val sleepRemainingMs: Long? = null,
 
     val positionMs: Long = 0,
     val durationMs: Long = 0,

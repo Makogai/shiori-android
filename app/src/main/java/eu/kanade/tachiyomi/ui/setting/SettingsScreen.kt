@@ -19,10 +19,12 @@ import eu.kanade.presentation.more.settings.screen.SettingsDataScreen
 import eu.kanade.presentation.more.settings.screen.SettingsDownloadScreen
 import eu.kanade.presentation.more.settings.screen.SettingsLibraryScreen
 import eu.kanade.presentation.more.settings.screen.SettingsMainScreen
+import eu.kanade.presentation.more.settings.screen.SettingsMediaScreen
 import eu.kanade.presentation.more.settings.screen.SettingsReaderScreen
 import eu.kanade.presentation.more.settings.screen.SettingsSearchScreen
 import eu.kanade.presentation.more.settings.screen.SettingsSecurityScreen
 import eu.kanade.presentation.more.settings.screen.SettingsTrackingScreen
+import eu.kanade.presentation.more.settings.screen.SettingsWatchingScreen
 import eu.kanade.presentation.more.settings.screen.about.AboutScreen
 import eu.kanade.presentation.util.DefaultNavigatorScreenTransition
 import eu.kanade.presentation.util.LocalBackPress
@@ -83,6 +85,8 @@ class SettingsScreen(
         Destination.Appearance.id -> SettingsAppearanceScreen
         Destination.Library.id -> SettingsLibraryScreen
         Destination.Reader.id -> SettingsReaderScreen
+        Destination.Watching.id -> SettingsWatchingScreen
+        Destination.Media.id -> SettingsMediaScreen
         Destination.Downloads.id -> SettingsDownloadScreen
         Destination.Browse.id -> SettingsBrowseScreen
         Destination.Security.id -> SettingsSecurityScreen
@@ -103,5 +107,7 @@ class SettingsScreen(
         data object Security : Destination(8)
         data object Advanced : Destination(9)
         data object Search : Destination(10)
+        data object Watching : Destination(11)
+        data object Media : Destination(12)
     }
 }

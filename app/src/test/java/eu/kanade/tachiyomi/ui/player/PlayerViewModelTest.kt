@@ -8,9 +8,12 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.setMain
 import mihon.feature.media.core.MediaStream
+import mihon.feature.media.core.SkipMode
+import mihon.feature.media.core.SkipModes
 import mihon.feature.media.core.SkipSegment
 import mihon.feature.media.core.SkipType
 import mihon.feature.media.core.StreamKind
+import mihon.feature.media.core.SubtitleRef
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -57,6 +60,11 @@ class PlayerViewModelTest {
         onWatched: (PlayerEpisode) -> Unit = {},
         skips: List<SkipSegment> = emptyList(),
         malId: Int? = null,
+        imdbId: String? = null,
+        rememberedSubtitle: String? = null,
+        onSubtitleChosen: (String) -> Unit = {},
+        openSubtitles: List<SubtitleRef> = emptyList(),
+        subtitleFile: ByteArray = ByteArray(0),
     ): PlayerViewModel {
         val session = PlaybackSession(
             mediaId = "m",
@@ -67,14 +75,18 @@ class PlayerViewModelTest {
             resolve = resolve,
             onProgress = { e, p, d -> onProgress(e, p, d) },
             onWatched = { onWatched(it) },
+            onSubtitleChosen = onSubtitleChosen,
             malId = malId,
+            imdbId = imdbId,
+            rememberedSubtitle = rememberedSubtitle,
         )
         return PlayerViewModel(
             session = session,
             engine = engine,
             settings = settings,
-            subtitleFetcher = { _, _ -> ByteArray(0) },
+            subtitleFetcher = { _, _ -> subtitleFile },
             skipTimes = { _, _, _ -> skips },
+            openSubtitles = { _, _, _ -> openSubtitles },
             clock = { dispatcher.scheduler.currentTime },
         ).also { viewModels += it }
     }
@@ -286,7 +298,7 @@ class PlayerViewModelTest {
     @Test
     fun `auto-skips enabled segments once and offers a pill for the rest`() {
         val vm = viewModel(
-            settings = PlayerSettings(skipToggles = mihon.feature.media.core.SkipToggles(op = true)),
+            settings = PlayerSettings(skipModes = SkipModes(intro = SkipMode.AUTO)),
             resolve = {
                 listOf(
                     stream("A").copy(
@@ -355,6 +367,194 @@ class PlayerViewModelTest {
         assertEquals(PlayerPhase.PLAYING, vm.state.value.phase)
     }
 
+    private fun subbed(label: String, vararg subtitles: SubtitleRef) = stream(
+        label,
+    ).copy(subtitles = subtitles.toList())
+
+    @Test
+    fun `remembered subtitle language wins and a new pick is remembered`() {
+        val chosen = mutableListOf<String>()
+        val vm = viewModel(
+            resolve = {
+                listOf(subbed("A", SubtitleRef("u/en", "English", "en"), SubtitleRef("u/es", "Spanish", "es")))
+            },
+            rememberedSubtitle = "es",
+            onSubtitleChosen = { chosen += it },
+        )
+        scope.runCurrent()
+        assertEquals(1, vm.state.value.selectedSubtitle)
+        vm.selectSubtitle(0)
+        vm.selectSubtitle(-1)
+        assertEquals(listOf("en", "off"), chosen)
+    }
+
+    @Test
+    fun `OpenSubtitles fills in when the source lacks the preferred language`() {
+        val vm = viewModel(
+            resolve = { listOf(subbed("A", SubtitleRef("u/es", "Spanish", "es"))) },
+            imdbId = "tt123",
+            openSubtitles = listOf(SubtitleRef("os/en", "English", "eng")),
+        )
+        scope.runCurrent()
+        val state = vm.state.value
+        assertEquals(OpenSubtitlesStatus.LOADED, state.openSubtitles)
+        assertEquals(SubtitleOrigin.OPENSUBTITLES, state.subtitles[state.selectedSubtitle].origin)
+    }
+
+    @Test
+    fun `no OpenSubtitles request when the source has the preferred language`() {
+        val vm = viewModel(
+            resolve = { listOf(subbed("A", SubtitleRef("u/en", "English", "en"))) },
+            imdbId = "tt123",
+            openSubtitles = listOf(SubtitleRef("os/en", "English", "eng")),
+        )
+        scope.runCurrent()
+        assertEquals(OpenSubtitlesStatus.IDLE, vm.state.value.openSubtitles)
+        assertEquals(1, vm.state.value.subtitles.size)
+    }
+
+    @Test
+    fun `embedded tracks join the list and their cues reach the overlay`() {
+        val vm = viewModel()
+        scope.runCurrent()
+        engine.ready()
+        engine.emit(
+            EngineEvent.Tracks(emptyList(), emptyList(), null, listOf(TextTrackOption("2:0", "English", "en"))),
+        )
+        assertEquals(0, vm.state.value.selectedSubtitle)
+        assertEquals("2:0", engine.text)
+        engine.positionMs = 5_000
+        engine.emit(EngineEvent.Cues(5_000, listOf(mihon.feature.media.core.SubtitleCue(0, 0, "Hi"))))
+        assertEquals(listOf("Hi"), vm.cues.value.map { it.text })
+    }
+
+    @Test
+    fun `remembered audio is applied once tracks arrive`() {
+        val session = PlaybackSession(
+            mediaId = "m",
+            title = "Show",
+            kind = PlayerMediaKind.ANIME,
+            episodes = episodes,
+            startEpisodeId = "e1",
+            resolve = { listOf(stream("A")) },
+            rememberedAudio = "en",
+        )
+        val vm = PlayerViewModel(session, engine, PlayerSettings(), { _, _ -> ByteArray(0) }).also { viewModels += it }
+        scope.runCurrent()
+        engine.ready()
+        engine.emit(
+            EngineEvent.Tracks(
+                emptyList(),
+                listOf(AudioOption("0:0", "Japanese", "ja"), AudioOption("1:0", "English", "en")),
+                "0:0",
+            ),
+        )
+        assertEquals("1:0", engine.audio)
+        assertEquals("1:0", vm.state.value.selectedAudio)
+    }
+
+    @Test
+    fun `sleep timer pauses after its minutes`() {
+        val vm = viewModel()
+        scope.runCurrent()
+        engine.ready()
+        vm.setSleepMinutes(15)
+        advance(14 * 60_000L)
+        assertTrue(engine.playing)
+        advance(60_000L + PlayerViewModel.TICK_MS)
+        assertEquals(false, engine.playing)
+        assertNull(vm.state.value.sleepTimer)
+        assertEquals(PlayerToast.SleepStopped, vm.state.value.toast)
+    }
+
+    @Test
+    fun `end of episode sleep stops autoplay`() {
+        val vm = viewModel()
+        scope.runCurrent()
+        engine.ready()
+        vm.setSleepEndOfEpisode()
+        engine.emit(EngineEvent.Ended)
+        advance(PlayerViewModel.UP_NEXT_COUNTDOWN * 1_000L + 1_000)
+        assertEquals("e1", vm.state.value.episode?.id)
+        assertNull(vm.state.value.upNext)
+    }
+
+    @Test
+    fun `next episode streams are prefetched at 85 percent and reused`() {
+        val resolved = mutableListOf<String>()
+        val vm = viewModel(resolve = {
+            resolved += it.id
+            listOf(stream("A"))
+        })
+        scope.runCurrent()
+        engine.ready()
+        engine.positionMs = (MINUTES_24 * 0.84).toLong()
+        advance(PlayerViewModel.TICK_MS)
+        assertEquals(listOf("e1"), resolved)
+        engine.positionMs = (MINUTES_24 * 0.86).toLong()
+        advance(PlayerViewModel.TICK_MS)
+        assertEquals(listOf("e1", "e2"), resolved)
+        vm.next()
+        scope.runCurrent()
+        assertEquals(listOf("e1", "e2"), resolved)
+        assertEquals("e2", vm.state.value.episode?.id)
+    }
+
+    @Test
+    fun `auto-skip offers undo, which goes back without skipping again`() {
+        val vm = viewModel(
+            settings = PlayerSettings(skipModes = SkipModes(intro = SkipMode.AUTO)),
+            resolve = { listOf(stream("A").copy(skips = listOf(SkipSegment(SkipType.OP, 60_000, 150_000)))) },
+        )
+        scope.runCurrent()
+        engine.ready()
+        engine.positionMs = 61_000
+        advance(PlayerViewModel.TICK_MS)
+        val toast = vm.state.value.toast as PlayerToast.Skipped
+        assertNotNull(toast.segment)
+        vm.undoSkip()
+        assertEquals(60_000L, engine.positionMs)
+        advance(PlayerViewModel.TICK_MS)
+        assertEquals(60_000L, engine.positionMs)
+        assertEquals(SkipType.OP, vm.state.value.skipPill?.type)
+    }
+
+    @Test
+    fun `skip mode off hides the pill`() {
+        val vm = viewModel(
+            settings = PlayerSettings(skipModes = SkipModes(intro = SkipMode.OFF)),
+            resolve = { listOf(stream("A").copy(skips = listOf(SkipSegment(SkipType.OP, 60_000, 150_000)))) },
+        )
+        scope.runCurrent()
+        engine.ready()
+        engine.positionMs = 61_000
+        advance(PlayerViewModel.TICK_MS)
+        assertNull(vm.state.value.skipPill)
+        assertEquals(61_000L, engine.positionMs)
+    }
+
+    @Test
+    fun `two-tap sync sets delay and skew`() {
+        val vtt = "WEBVTT\n\n00:00:10.000 --> 00:00:11.000\none\n\n00:01:10.000 --> 00:01:11.000\ntwo\n".toByteArray()
+        val vm = viewModel(
+            resolve = { listOf(subbed("A", SubtitleRef("u/en", "English", "en"))) },
+            subtitleFile = vtt,
+        )
+        scope.runCurrent()
+        engine.ready()
+        engine.positionMs = 5_000
+        vm.startSubtitleSync()
+        assertEquals(SubtitleSyncStep(1, "one"), vm.state.value.subtitleSync)
+        engine.positionMs = 12_000
+        vm.subtitleSyncTap()
+        assertEquals(2, vm.state.value.subtitleSync?.step)
+        engine.positionMs = 72_000
+        vm.subtitleSyncTap()
+        assertNull(vm.state.value.subtitleSync)
+        assertEquals(2_000L, vm.state.value.subtitleDelayMs)
+        assertEquals(1.0, vm.state.value.subtitleSkew)
+    }
+
     private class FakeEngine : PlayerEngine {
         override val supportsMkv = true
         override var listener: ((EngineEvent) -> Unit)? = null
@@ -364,6 +564,8 @@ class PlayerViewModelTest {
         var durationMs = 0L
         var playing = false
         var ignoreStart = false
+        var text: String? = null
+        var audio: String? = null
 
         override fun load(stream: MediaStream, startPositionMs: Long) {
             loaded += stream to startPositionMs
@@ -400,7 +602,13 @@ class PlayerViewModelTest {
 
         override fun setSpeed(speed: Float) = Unit
         override fun selectQuality(height: Int?) = Unit
-        override fun selectAudio(id: String?) = Unit
+        override fun selectAudio(id: String?) {
+            audio = id
+        }
+
+        override fun selectText(id: String?) {
+            text = id
+        }
         override fun position() = PlayerPosition(positionMs, durationMs, positionMs)
         override fun isPlaying() = playing
         override fun stop() {

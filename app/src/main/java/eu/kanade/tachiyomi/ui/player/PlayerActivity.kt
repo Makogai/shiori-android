@@ -8,19 +8,27 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.drawable.Icon
 import android.media.AudioManager
 import android.media.audiofx.LoudnessEnhancer
+import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.util.Rational
+import android.view.KeyEvent
+import android.view.OrientationEventListener
 import android.view.SurfaceView
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.viewModels
 import androidx.annotation.OptIn
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -28,6 +36,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.util.UnstableApi
@@ -35,7 +44,9 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import eu.kanade.presentation.player.PlayerScreen
+import eu.kanade.presentation.player.PlayerSpeeds
 import eu.kanade.presentation.player.PlayerSystemControls
+import eu.kanade.presentation.player.PlayerWindow
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
 import eu.kanade.tachiyomi.util.view.setComposeContent
@@ -45,8 +56,10 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
 import mihon.feature.media.core.AniSkipClient
+import mihon.feature.media.core.OpenSubtitlesAddon
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.i18n.stringResource as composeString
 
 /**
  * Fullscreen player for a [PlaybackSession]. Rotation, size and PiP changes are handled in place (configChanges), so
@@ -61,19 +74,26 @@ class PlayerActivity : BaseActivity() {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var loudness: LoudnessEnhancer? = null
     private var pipReceiverRegistered = false
+    private var started = false
+
+    /** Shared with the screen: tablet layout and whether its side panel is hidden. */
+    private val playerWindow = PlayerWindow()
 
     private val viewModel: PlayerViewModel by viewModels {
         val graph = appGraph
         val session = PlaybackSessionHolder.get(sessionKey)!!
         val client = graph.networkHelper.client
-        val aniSkip = AniSkipClient(OkHttpMediaHttp(client))
+        val http = OkHttpMediaHttp(client)
+        val aniSkip = AniSkipClient(http)
+        val openSubtitles = OpenSubtitlesAddon(http)
         PlayerViewModel.Factory {
             PlayerViewModel(
                 session = session,
                 engine = ExoEngine(applicationContext, client),
-                settings = graph.playerPreferences.snapshot(),
+                settings = graph.playerPreferences.snapshot(metered = isMetered()),
                 subtitleFetcher = HttpSubtitleFetcher(applicationContext, client),
                 skipTimes = aniSkip::skipTimes,
+                openSubtitles = openSubtitles::subtitles,
             )
         }
     }
@@ -137,17 +157,82 @@ class PlayerActivity : BaseActivity() {
         }
     }
 
+    /** After the fullscreen button forced an orientation: hands rotation back once the device is held that way. */
+    private var forcedLandscape: Boolean? = null
+    private val orientationListener by lazy {
+        object : OrientationEventListener(this) {
+            override fun onOrientationChanged(degrees: Int) {
+                val forced = forcedLandscape ?: return disable()
+                if (degrees == ORIENTATION_UNKNOWN) return
+                // With rotation locked the forced orientation stays until the button is used again.
+                if (!autoRotate()) return
+                val landscape = degrees in 60..120 || degrees in 240..300
+                val portrait = degrees <= 30 || degrees >= 330 || degrees in 150..210
+                if ((forced && landscape) || (!forced && portrait)) {
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    forcedLandscape = null
+                    disable()
+                }
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         sessionKey = intent.getStringExtra(PlaybackSessionHolder.EXTRA_KEY)
         if (PlaybackSessionHolder.get(sessionKey) == null) {
+            // The session (lambdas) died with the process; the caller's screen reloads on its own.
+            if (savedInstanceState != null) {
+                Toast.makeText(this, stringResource(MR.strings.player_closed_by_system), Toast.LENGTH_SHORT).show()
+            }
             finish()
             return
         }
         preferences = appGraph.playerPreferences
-        exo = viewModel.engine as ExoEngine
         WindowCompat.setDecorFitsSystemWindows(window, false)
         applySystemBars(resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+
+        val policy = preferences.cellularStreaming.get()
+        if (savedInstanceState == null && policy != CellularStreaming.ALWAYS && isMetered()) {
+            setComposeContent {
+                AlertDialog(
+                    onDismissRequest = ::finish,
+                    title = { Text(composeString(MR.strings.player_cellular_title)) },
+                    text = {
+                        Text(
+                            composeString(
+                                if (policy == CellularStreaming.NEVER) {
+                                    MR.strings.player_cellular_blocked
+                                } else {
+                                    MR.strings.player_cellular_ask
+                                },
+                            ),
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = ::startPlayer) { Text(composeString(MR.strings.player_cellular_play)) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = ::finish) { Text(composeString(MR.strings.action_cancel)) }
+                    },
+                )
+            }
+        } else {
+            startPlayer()
+        }
+    }
+
+    private fun startPlayer() {
+        if (started) return
+        started = true
+        exo = viewModel.engine as ExoEngine
+        // Registered after the view model store's own observer, so it runs first on the way down: the session lets
+        // go of the player before the view model releases it.
+        lifecycle.addObserver(
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_DESTROY && isFinishing) PlaybackService.detach(exo.player)
+            },
+        )
 
         setComposeContent {
             val configuration = LocalConfiguration.current
@@ -156,6 +241,7 @@ class PlayerActivity : BaseActivity() {
                 preferences = preferences,
                 system = system,
                 landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
+                window = playerWindow,
                 videoSurface = { modifier ->
                     AndroidView(
                         factory = { context -> SurfaceView(context).also { exo.player.setVideoSurfaceView(it) } },
@@ -163,7 +249,8 @@ class PlayerActivity : BaseActivity() {
                         modifier = modifier,
                     )
                 },
-                onBack = ::finish,
+                onBack = ::onPlayerBack,
+                onToggleFullscreen = ::toggleFullscreen,
                 onEnterPip = if (pipSupported) ::enterPip else null,
             )
         }
@@ -173,13 +260,16 @@ class PlayerActivity : BaseActivity() {
                 preferences.doubleTapSeconds.changes(),
                 preferences.autoplay.changes(),
                 preferences.skipFiller.changes(),
-                preferences.autoSkipOpening.changes(),
-                preferences.autoSkipEnding.changes(),
-                preferences.autoSkipRecap.changes(),
+                preferences.skipIntro.changes(),
+                preferences.skipOutro.changes(),
+                preferences.skipRecap.changes(),
                 preferences.resumeBehaviour.changes(),
                 preferences.defaultQuality.changes(),
+                preferences.defaultQualityCellular.changes(),
                 preferences.watchedPercent.changes(),
-            ).collect { viewModel.updateSettings(preferences.snapshot()) }
+                preferences.preferredSubtitleLanguages.changes(),
+                preferences.preferredAudio.changes(),
+            ).collect { viewModel.updateSettings(preferences.snapshot(metered = isMetered())) }
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.CREATED) {
@@ -211,18 +301,79 @@ class PlayerActivity : BaseActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val key = intent.getStringExtra(PlaybackSessionHolder.EXTRA_KEY)
-        if (key != null && key != sessionKey) {
-            // Another title: start over with a fresh view model.
-            finish()
-            startActivity(intent)
+        val key = intent.getStringExtra(PlaybackSessionHolder.EXTRA_KEY) ?: return
+        if (key == sessionKey || PlaybackSessionHolder.get(key) == null) return
+        // Another title while this one is open (singleTask): save and release this one, then rebuild in place.
+        // finish() + startActivity() would hand the intent back to this finishing instance.
+        val old = sessionKey
+        setIntent(intent)
+        if (started) {
+            PlaybackService.detach(exo.player)
+            viewModelStore.clear()
         }
+        PlaybackSessionHolder.remove(old)
+        recreate()
     }
 
     private fun connectMediaSession() {
-        PlaybackService.player = exo.player
+        PlaybackService.attach(exo.player)
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         controllerFuture = MediaController.Builder(this, token).buildAsync()
+    }
+
+    private fun isMetered(): Boolean =
+        (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).isActiveNetworkMetered
+
+    private fun autoRotate(): Boolean =
+        Settings.System.getInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0) == 1
+
+    private val isLandscape: Boolean
+        get() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    /** Tablets hide or show the side panel; phones rotate, even with rotation locked. */
+    private fun toggleFullscreen() {
+        if (playerWindow.wide) {
+            playerWindow.panelHidden = !playerWindow.panelHidden
+            return
+        }
+        val toLandscape = !isLandscape
+        requestedOrientation = if (toLandscape) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+        forcedLandscape = toLandscape
+        if (orientationListener.canDetectOrientation()) orientationListener.enable()
+    }
+
+    /** Back leaves fullscreen first on phones, then closes. */
+    private fun onPlayerBack() {
+        if (!playerWindow.wide && isLandscape) toggleFullscreen() else finish()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (!started) return super.onKeyDown(keyCode, event)
+        val action = PlayerShortcuts.action(keyCode, event.isShiftPressed) ?: return super.onKeyDown(keyCode, event)
+        val step = preferences.doubleTapSeconds.get() * 1000L
+        when (action) {
+            PlayerShortcut.PLAY_PAUSE -> viewModel.togglePlay()
+            PlayerShortcut.SEEK_BACK -> viewModel.seekBy(-step)
+            PlayerShortcut.SEEK_FORWARD -> viewModel.seekBy(step)
+            PlayerShortcut.VOLUME_UP -> system.volume = (system.volume + 0.1f).coerceAtMost(system.maxVolume)
+            PlayerShortcut.VOLUME_DOWN -> system.volume = (system.volume - 0.1f).coerceAtLeast(0f)
+            PlayerShortcut.NEXT -> viewModel.next()
+            PlayerShortcut.PREVIOUS -> viewModel.previous()
+            PlayerShortcut.FULLSCREEN -> toggleFullscreen()
+            PlayerShortcut.SUBTITLES -> viewModel.toggleSubtitles()
+            PlayerShortcut.SKIP -> viewModel.skipCurrentSegment()
+            PlayerShortcut.SPEED_DOWN, PlayerShortcut.SPEED_UP -> {
+                val rate = viewModel.state.value.rate
+                val index = PlayerSpeeds.indexOfFirst { it >= rate }.coerceAtLeast(0)
+                val next = if (action == PlayerShortcut.SPEED_UP) index + 1 else index - 1
+                PlayerSpeeds.getOrNull(next)?.let(viewModel::setRate)
+            }
+        }
+        return true
     }
 
     private val pipSupported: Boolean by lazy {
@@ -246,7 +397,8 @@ class PlayerActivity : BaseActivity() {
                 ),
             )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            builder.setAutoEnterEnabled(state.isPlaying).setSeamlessResizeEnabled(false)
+            builder.setAutoEnterEnabled(state.isPlaying && preferences.pipOnLeave.get())
+                .setSeamlessResizeEnabled(false)
         }
         return builder.build()
     }
@@ -272,12 +424,19 @@ class PlayerActivity : BaseActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
+        if (!started) return
         // API 31+ enters on its own through setAutoEnterEnabled.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && viewModel.state.value.isPlaying) enterPip()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
+            viewModel.state.value.isPlaying &&
+            preferences.pipOnLeave.get()
+        ) {
+            enterPip()
+        }
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (!started) return
         viewModel.onPipChanged(isInPictureInPictureMode)
         // Closing the PiP window stops the activity without resuming it: pause.
         if (!isInPictureInPictureMode && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) viewModel.pause()
@@ -298,6 +457,10 @@ class PlayerActivity : BaseActivity() {
         }
         controller.isAppearanceLightStatusBars = false
         controller.isAppearanceLightNavigationBars = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
+        // The app theme's light navigation bar would show under the dark watch page.
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = android.graphics.Color.BLACK
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes = window.attributes.apply {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -307,20 +470,19 @@ class PlayerActivity : BaseActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (isFinishing || !::exo.isInitialized) return
-        if (!isInPictureInPictureMode) {
-            viewModel.pause()
-            viewModel.onStop()
-        }
+        if (isFinishing || !started || isChangingConfigurations) return
+        if (isInPictureInPictureMode) return
+        // Background play: the service (foreground while playing) keeps the sound going without the surface.
+        if (!(preferences.backgroundPlay.get() && viewModel.state.value.isPlaying)) viewModel.pause()
+        viewModel.onStop()
     }
 
     override fun onDestroy() {
+        if (forcedLandscape != null) orientationListener.disable()
         if (pipReceiverRegistered) unregisterReceiver(pipReceiver)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         if (isFinishing) {
             loudness?.release()
-            PlaybackService.player = null
-            stopService(Intent(this, PlaybackService::class.java))
             PlaybackSessionHolder.remove(sessionKey)
         }
         super.onDestroy()

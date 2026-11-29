@@ -7,6 +7,24 @@ data class SkipToggles(
     val recap: Boolean = false,
 )
 
+/** Per segment type: no pill, a "Skip …" pill, or skip on its own. */
+enum class SkipMode { OFF, BUTTON, AUTO }
+
+data class SkipModes(
+    val intro: SkipMode = SkipMode.BUTTON,
+    val outro: SkipMode = SkipMode.BUTTON,
+    val recap: SkipMode = SkipMode.BUTTON,
+) {
+    val toggles: SkipToggles
+        get() = SkipToggles(op = intro == SkipMode.AUTO, ed = outro == SkipMode.AUTO, recap = recap == SkipMode.AUTO)
+
+    fun mode(type: SkipType): SkipMode = when (type) {
+        SkipType.RECAP -> recap
+        SkipType.ED, SkipType.MIXED_ED -> outro
+        SkipType.OP, SkipType.MIXED_OP -> intro
+    }
+}
+
 object SkipLogic {
     /** The last second of a segment is left alone: skipping there saves nothing and the seek could land past it. */
     const val TAIL_MARGIN_MS = 1000L

@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.player
 
 import mihon.feature.media.core.MediaStream
+import mihon.feature.media.core.SubtitleCue
 
 /** What the view model needs from a playback engine; [ExoEngine] in the app, a fake in tests. */
 interface PlayerEngine {
@@ -25,6 +26,9 @@ interface PlayerEngine {
 
     /** Selects an audio track by [AudioOption.id], or the default for null. */
     fun selectAudio(id: String?)
+
+    /** Turns on an embedded subtitle track by [TextTrackOption.id] (its cues come as [EngineEvent.Cues]), or off. */
+    fun selectText(id: String?) = Unit
 
     /** Current position, duration (0 when unknown) and buffered position. */
     fun position(): PlayerPosition
@@ -55,7 +59,14 @@ sealed interface EngineEvent {
         val qualities: List<QualityOption>,
         val audio: List<AudioOption>,
         val selectedAudio: String?,
+        val text: List<TextTrackOption> = emptyList(),
     ) : EngineEvent
 
     data class VideoSize(val width: Int, val height: Int) : EngineEvent
+
+    /** The selected embedded subtitle track shows [cues] from media time [atMs] on. */
+    data class Cues(val atMs: Long, val cues: List<SubtitleCue>) : EngineEvent
 }
+
+/** A subtitle track inside the stream (HLS rendition, MKV track). */
+data class TextTrackOption(val id: String, val label: String, val language: String?)

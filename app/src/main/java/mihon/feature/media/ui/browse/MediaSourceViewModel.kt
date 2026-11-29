@@ -11,6 +11,7 @@ import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -83,6 +84,7 @@ class MediaSourceViewModel(
     val pager: StateFlow<MediaPager?> = _pager.asStateFlow()
 
     private var searchJob: Job? = null
+    private var typingJob: Job? = null
 
     init {
         if (rowId != null) {
@@ -111,14 +113,28 @@ class MediaSourceViewModel(
         }
     }
 
+    /** As-you-type: searches once typing pauses, like manga browse. */
+    fun onQueryChange(query: String) {
+        typingJob?.cancel()
+        if (query.isBlank()) return search(null)
+        typingJob = viewModelScope.launch {
+            delay(SEARCH_DEBOUNCE_MS)
+            search(query)
+        }
+    }
+
     fun search(query: String?) {
-        _state.update { it.copy(query = query) }
+        typingJob?.cancel()
+        val trimmed = query?.trim()
+        // The keyboard's search key right after the debounce fired: same query, keep its results.
+        if (!trimmed.isNullOrEmpty() && trimmed == _state.value.query && _pager.value != null) return
+        _state.update { it.copy(query = trimmed) }
         searchJob?.cancel()
-        if (query.isNullOrBlank()) {
+        if (trimmed.isNullOrEmpty()) {
             if (rowId == null) _pager.value = null
             return
         }
-        openPager { page -> requireHost().search(query.trim(), page) }
+        openPager { page -> requireHost().search(trimmed, page) }
     }
 
     fun loadMore() {
@@ -135,5 +151,9 @@ class MediaSourceViewModel(
         val pager = MediaPager(fetch)
         _pager.value = pager
         searchJob = viewModelScope.launch { pager.loadNext() }
+    }
+
+    companion object {
+        const val SEARCH_DEBOUNCE_MS = 600L
     }
 }

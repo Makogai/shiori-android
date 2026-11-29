@@ -78,7 +78,8 @@ class MediaPlaybackTest {
         third.number shouldBe 3.0
         third.season shouldBe 1
         third.filler shouldBe true
-        third.still shouldBe "bg"
+        third.still shouldBe null
+        session.backdropUrl shouldBe "bg"
         session.episodes[1].positionMs shouldBe 300_000
     }
 

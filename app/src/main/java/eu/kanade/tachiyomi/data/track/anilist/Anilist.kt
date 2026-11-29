@@ -45,6 +45,9 @@ class Anilist(
 
     private val api by lazy { AnilistApi(id, client, interceptor) }
 
+    /** The anime list on the same login. */
+    val animeApi by lazy { AnilistAnimeApi(client.newBuilder().addInterceptor(interceptor).build(), this) }
+
     override val supportsReadingDates: Boolean = true
 
     override val supportsPrivateTracking: Boolean = true

@@ -30,11 +30,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +58,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -66,10 +69,19 @@ import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.manga.components.MangaCover
 import eu.kanade.presentation.util.Screen
+import eu.kanade.tachiyomi.data.track.anime.AnimeTrackerApi
+import eu.kanade.tachiyomi.ui.setting.SettingsScreen
 import eu.kanade.tachiyomi.ui.webview.WebViewScreen
 import kotlinx.coroutines.launch
 import mihon.feature.media.core.MediaStream
 import mihon.feature.media.runtime.ChallengeRequired
+import mihon.feature.media.tracking.TrackRow
+import mihon.feature.media.tracking.TrackingNotice
+import mihon.feature.media.tracking.TrackingTexts
+import mihon.feature.media.tracking.ui.TrackPromptDialog
+import mihon.feature.media.tracking.ui.TrackSearchDialog
+import mihon.feature.media.tracking.ui.TrackingChips
+import mihon.feature.media.tracking.ui.TrackingSheet
 import mihon.feature.media.ui.MediaChips
 import mihon.feature.media.ui.MediaErrorState
 import mihon.feature.media.ui.library.episodeLabel
@@ -109,8 +121,11 @@ class MediaDetailScreen(
         val snackbar = remember { SnackbarHostState() }
         var pickerFor by remember { mutableStateOf<EpisodeRow?>(null) }
         var pendingChallenge by rememberSaveable { mutableStateOf<String?>(null) }
+        var trackingSheet by remember { mutableStateOf(false) }
+        var promptFor by remember { mutableStateOf<Pair<List<AnimeTrackerApi>, () -> Unit>?>(null) }
+        val openTrackingSettings = { navigator.push(SettingsScreen(SettingsScreen.Destination.Tracking)) }
 
-        val play: (EpisodeRow?, MediaStream?) -> Unit = { row, stream ->
+        val startPlayback: (EpisodeRow?, MediaStream?) -> Unit = { row, stream ->
             scope.launch {
                 try {
                     viewModel.play(context, row, stream)
@@ -127,6 +142,57 @@ class MediaDetailScreen(
                 }
             }
         }
+        // "Track on AniList?" once, before the first play of an entry nothing tracks.
+        val play: (EpisodeRow?, MediaStream?) -> Unit = { row, stream ->
+            scope.launch {
+                val trackers = runCatching { viewModel.firstPlayPrompt() }.getOrDefault(emptyList())
+                if (trackers.isEmpty()) {
+                    startPlayback(row, stream)
+                } else {
+                    promptFor = trackers to { startPlayback(row, stream) }
+                }
+            }
+        }
+        LaunchedEffect(viewModel) {
+            viewModel.bindFailures.collect { (name, error) ->
+                snackbar.showSnackbar(context.stringResource(MR.strings.media_track_bind_failed, name, error))
+            }
+        }
+        val notice by viewModel.trackingNotices.collectAsStateWithLifecycle()
+        val mediaId = state.media?.id
+        LaunchedEffect(notice?.id, mediaId) {
+            val current = notice?.takeIf { it.mediaId == mediaId } ?: return@LaunchedEffect
+            val result = snackbar.showSnackbar(
+                message = TrackingTexts.text(context, current),
+                actionLabel = TrackingTexts.action(context, current, canLogIn = true),
+                withDismissAction = current.persistent,
+                duration = if (current.persistent) SnackbarDuration.Indefinite else SnackbarDuration.Short,
+            )
+            when {
+                result == SnackbarResult.ActionPerformed && current.kind == TrackingNotice.Kind.AUTH -> {
+                    viewModel.dismissNotice(current)
+                    openTrackingSettings()
+                }
+                result == SnackbarResult.ActionPerformed -> viewModel.actOnNotice(current)
+                else -> viewModel.dismissNotice(current)
+            }
+        }
+        val catchUp = state.catchUp
+        LaunchedEffect(catchUp) {
+            if (catchUp == null) return@LaunchedEffect
+            val result = snackbar.showSnackbar(
+                message = context.stringResource(
+                    MR.strings.media_track_catch_up,
+                    catchUp.trackerName,
+                    catchUp.remoteProgress,
+                ),
+                actionLabel = context.stringResource(MR.strings.media_track_catch_up_action),
+                withDismissAction = true,
+                duration = SnackbarDuration.Indefinite,
+            )
+            viewModel.answerCatchUp(result == SnackbarResult.ActionPerformed)
+        }
+
         // Back from the WebView: the cookies are in the shared jar; send its User-Agent too, then reload.
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
             pendingChallenge?.let { passed ->
@@ -167,6 +233,8 @@ class MediaDetailScreen(
                     onPicker = { pickerFor = it },
                     onWatched = viewModel::setWatched,
                     onPrevious = viewModel::markPreviousWatched,
+                    onOpenTracking = { trackingSheet = true },
+                    onTrack = viewModel::track,
                 )
             }
             AppBar(
@@ -194,6 +262,53 @@ class MediaDetailScreen(
                 )
             }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 80.dp))
+        }
+
+        if (trackingSheet && state.tracks.isNotEmpty()) {
+            TrackingSheet(
+                rows = state.tracks,
+                personalScore = state.personalScore,
+                onStatus = viewModel::setTrackStatus,
+                onProgress = viewModel::setTrackProgress,
+                onScore = viewModel::setPersonalScore,
+                onRetry = viewModel::retryTrack,
+                onLogIn = {
+                    trackingSheet = false
+                    openTrackingSettings()
+                },
+                onOpen = { row: TrackRow ->
+                    row.track.remoteUrl.takeIf { it.isNotBlank() }?.let {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, it.toUri()))
+                    }
+                },
+                onRemove = viewModel::removeTrack,
+                onAdd = if (state.unlinked.isNotEmpty()) viewModel::track else null,
+                onDismissRequest = { trackingSheet = false },
+            )
+        }
+        state.searchFor?.let { api ->
+            TrackSearchDialog(
+                trackerName = api.name,
+                initialQuery = state.detail?.item?.title ?: state.media?.title ?: title.orEmpty(),
+                search = viewModel::searchTracker,
+                onPick = viewModel::pickSearchResult,
+                onDismissRequest = viewModel::nextSearch,
+            )
+        }
+        promptFor?.let { (trackers, then) ->
+            TrackPromptDialog(
+                trackerNames = trackers.map { it.name },
+                onTrack = {
+                    promptFor = null
+                    viewModel.answerPrompt(track = true)
+                    then()
+                },
+                onNotNow = {
+                    promptFor = null
+                    viewModel.answerPrompt(track = false)
+                    then()
+                },
+            )
         }
 
         pickerFor?.let { row ->
@@ -224,6 +339,8 @@ private fun DetailContent(
     onPicker: (EpisodeRow) -> Unit,
     onWatched: (EpisodeRow, Boolean) -> Unit,
     onPrevious: (EpisodeRow) -> Unit,
+    onOpenTracking: () -> Unit,
+    onTrack: () -> Unit,
 ) {
     val detail = state.detail
     val title = detail?.item?.title?.ifBlank { null } ?: state.media?.title ?: fallbackTitle.orEmpty()
@@ -313,6 +430,16 @@ private fun DetailContent(
                     icon = MaterialSymbols.Rounded.Share,
                     onClick = onShare,
                     modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        if (state.tracks.isNotEmpty() || state.unlinked.isNotEmpty()) {
+            item(key = "tracking") {
+                TrackingChips(
+                    rows = state.tracks,
+                    showAdd = state.unlinked.isNotEmpty(),
+                    onOpen = onOpenTracking,
+                    onAdd = onTrack,
                 )
             }
         }

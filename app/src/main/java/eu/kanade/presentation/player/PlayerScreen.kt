@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -25,20 +28,24 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -49,31 +56,51 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import eu.kanade.presentation.components.Glass
 import eu.kanade.presentation.components.GlassTheme
-import eu.kanade.presentation.components.glassPanel
+import eu.kanade.tachiyomi.ui.player.PlayerGestures
 import eu.kanade.tachiyomi.ui.player.PlayerPhase
 import eu.kanade.tachiyomi.ui.player.PlayerPreferences
 import eu.kanade.tachiyomi.ui.player.PlayerViewModel
+import eu.kanade.tachiyomi.ui.player.SubtitleStyle
 import kotlinx.coroutines.delay
 import mihon.feature.media.core.StreamKind
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Lock
+import mihon.icons.materialsymbols.rounded.Settings
+import mihon.icons.materialsymbols.rounded.Speed
+import mihon.icons.materialsymbols.rounded.Storage
+import mihon.icons.materialsymbols.rounded.Subtitles
+import mihon.icons.materialsymbols.rounded.Tune
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState as collectPreference
 
 private const val AUTO_HIDE_MS = 4_000L
 
+/** Width from which the player shows the watch page as a side panel next to the video (tablets, desktop). */
+private val WIDE_MIN = 840.dp
+
+/** The iOS watch page's background (white 0.06). */
+private val PageBackground = Color(0xFF0F0F0F)
+
+/** Layout state the activity also drives (keyboard "F", the fullscreen button on tablets). */
+@Stable
+class PlayerWindow {
+    var wide by mutableStateOf(false)
+    var panelHidden by mutableStateOf(false)
+}
+
 /**
- * The player: a portrait watch page (video on top, details and episodes below) or landscape fullscreen. Controls are
- * the reader's glass panels; sheets are bottom sheets in portrait and a right-side glass panel in landscape.
+ * The player, laid out like the iOS `PlayerView`: a portrait watch page (16:9 video on top, title, quick actions and
+ * episodes below) that becomes full screen video in landscape, with panels as bottom sheets in portrait and a dark
+ * glass side panel in landscape. Wide screens keep the watch page beside the video.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,8 +109,10 @@ fun PlayerScreen(
     preferences: PlayerPreferences,
     system: PlayerSystemControls,
     landscape: Boolean,
+    window: PlayerWindow,
     videoSurface: @Composable (Modifier) -> Unit,
     onBack: () -> Unit,
+    onToggleFullscreen: () -> Unit,
     onEnterPip: (() -> Unit)?,
 ) {
     val state by viewModel.state.collectAsState()
@@ -97,8 +126,15 @@ fun PlayerScreen(
             selectAudio = viewModel::selectAudio,
             selectSubtitle = viewModel::selectSubtitle,
             setSubtitleDelay = viewModel::setSubtitleDelay,
+            resetSubtitleTiming = viewModel::resetSubtitleTiming,
+            searchOpenSubtitles = viewModel::searchOpenSubtitles,
+            startSubtitleSync = viewModel::startSubtitleSync,
             playEpisode = viewModel::playEpisode,
+            setSleepMinutes = viewModel::setSleepMinutes,
+            setSleepEndOfEpisode = viewModel::setSleepEndOfEpisode,
+            cancelSleepTimer = viewModel::cancelSleepTimer,
             enterPip = onEnterPip,
+            open = { sheet = it },
             close = { sheet = null },
         )
     }
@@ -106,58 +142,109 @@ fun PlayerScreen(
     BackHandler(enabled = sheet != null || state.locked) {
         if (sheet != null) sheet = null
     }
+    BackHandler(enabled = sheet == null && !state.locked && state.subtitleSync != null) {
+        viewModel.cancelSubtitleSync()
+    }
 
     if (state.inPip) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-            VideoArea(viewModel, preferences, system, fullscreen = true, minimal = true, videoSurface, onBack) {}
+            VideoArea(viewModel, preferences, system, VideoMode.PIP, videoSurface, onBack, onToggleFullscreen, null) {}
         }
         return
     }
 
     GlassTheme {
-        if (landscape) {
-            Box(Modifier.fillMaxSize().background(Color.Black)) {
-                VideoArea(viewModel, preferences, system, fullscreen = true, minimal = false, videoSurface, onBack) {
-                    sheet = it
+        BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+            val wide = maxWidth >= WIDE_MIN
+            LaunchedEffect(wide) { window.wide = wide }
+            when {
+                wide -> {
+                    Row(Modifier.fillMaxSize()) {
+                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                            VideoArea(
+                                viewModel,
+                                preferences,
+                                system,
+                                if (window.panelHidden) VideoMode.FULLSCREEN else VideoMode.WIDE,
+                                videoSurface,
+                                onBack,
+                                onToggleFullscreen,
+                                onEnterPip,
+                            ) { sheet = it }
+                        }
+                        AnimatedVisibility(
+                            visible = !window.panelHidden,
+                            enter = slideInHorizontally { it } + fadeIn(),
+                            exit = slideOutHorizontally { it } + fadeOut(),
+                        ) {
+                            Box(Modifier.width(400.dp).fillMaxHeight().background(PageBackground).statusBarsPadding()) {
+                                WatchPage(viewModel, onSheet = { sheet = it })
+                            }
+                        }
+                    }
+                    SidePanel(visible = sheet != null, onDismiss = { sheet = null }) {
+                        sheet?.let { PlayerSheetContent(it, state, preferences, actions) }
+                    }
                 }
-                SidePanel(visible = sheet != null, onDismiss = { sheet = null }) {
-                    sheet?.let { PlayerSheetContent(it, state, preferences, actions) }
-                }
-            }
-        } else {
-            Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
-                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                landscape -> {
                     VideoArea(
                         viewModel,
                         preferences,
                         system,
-                        fullscreen = false,
-                        minimal = false,
+                        VideoMode.FULLSCREEN,
                         videoSurface,
                         onBack,
-                    ) {
-                        sheet = it
+                        onToggleFullscreen,
+                        onEnterPip,
+                    ) { sheet = it }
+                    SidePanel(visible = sheet != null, onDismiss = { sheet = null }) {
+                        sheet?.let { PlayerSheetContent(it, state, preferences, actions) }
                     }
                 }
-                WatchPage(viewModel, onSheet = { sheet = it })
-            }
-            sheet?.let { current ->
-                val sheetState = rememberModalBottomSheetState()
-                ModalBottomSheet(
-                    onDismissRequest = { sheet = null },
-                    sheetState = sheetState,
-                    containerColor = Color(0xFF1C1C1E),
-                    contentColor = Color.White,
-                    scrimColor = Color.Black.copy(alpha = 0.4f),
-                    contentWindowInsets = { WindowInsets.navigationBars },
-                ) {
-                    GlassTheme { PlayerSheetContent(current, state, preferences, actions) }
+                else -> {
+                    Column(Modifier.fillMaxSize().background(PageBackground)) {
+                        Box(
+                            Modifier
+                                .background(Color.Black)
+                                .statusBarsPadding()
+                                .fillMaxWidth()
+                                .aspectRatio(16f / 9f),
+                        ) {
+                            VideoArea(
+                                viewModel,
+                                preferences,
+                                system,
+                                VideoMode.PORTRAIT,
+                                videoSurface,
+                                onBack,
+                                onToggleFullscreen,
+                                onEnterPip,
+                            ) { sheet = it }
+                        }
+                        WatchPage(viewModel, onSheet = { sheet = it })
+                    }
+                    sheet?.let { current ->
+                        val sheetState = rememberModalBottomSheetState()
+                        ModalBottomSheet(
+                            onDismissRequest = { sheet = null },
+                            sheetState = sheetState,
+                            containerColor = Color(0xFF1C1C1E),
+                            contentColor = Color.White,
+                            scrimColor = Color.Black.copy(alpha = 0.4f),
+                            contentWindowInsets = { WindowInsets.navigationBars },
+                        ) {
+                            GlassTheme { PlayerSheetContent(current, state, preferences, actions) }
+                        }
+                    }
                 }
             }
         }
     }
 }
 
+private enum class VideoMode { PORTRAIT, FULLSCREEN, WIDE, PIP }
+
+/** iOS `PlayerSidePanel`: dark glass on the right, over the video, with a light scrim that closes it. */
 @Composable
 private fun SidePanel(visible: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut()) {
@@ -166,9 +253,7 @@ private fun SidePanel(visible: Boolean, onDismiss: () -> Unit, content: @Composa
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.25f))
                 .clickable(
-                    interactionSource = remember {
-                        MutableInteractionSource()
-                    },
+                    interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onDismiss,
                 ),
@@ -177,16 +262,17 @@ private fun SidePanel(visible: Boolean, onDismiss: () -> Unit, content: @Composa
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
         AnimatedVisibility(
             visible = visible,
-            enter = slideInHorizontally { it } + fadeIn(),
-            exit = slideOutHorizontally { it } + fadeOut(),
+            enter = slideInHorizontally { it },
+            exit = slideOutHorizontally { it },
         ) {
             Box(
                 Modifier
-                    .windowInsetsPadding(WindowInsets.displayCutout)
-                    .padding(10.dp)
-                    .width(380.dp)
+                    .width(360.dp)
                     .fillMaxHeight()
-                    .glassPanel()
+                    // No backdrop blur over video here, so the panel is near-opaque where iOS frosts.
+                    .background(Color(0xFF1C1C1E).copy(alpha = 0.96f))
+                    .windowInsetsPadding(WindowInsets.displayCutout)
+                    .padding(top = 8.dp)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
             ) { content() }
         }
@@ -194,21 +280,33 @@ private fun SidePanel(visible: Boolean, onDismiss: () -> Unit, content: @Composa
 }
 
 @Composable
+private fun subtitleStyle(preferences: PlayerPreferences): SubtitleStyle {
+    val size by preferences.subtitleSize.collectPreference()
+    val weight by preferences.subtitleWeight.collectPreference()
+    val color by preferences.subtitleColor.collectPreference()
+    val opacity by preferences.subtitleBackgroundOpacity.collectPreference()
+    val outline by preferences.subtitleOutline.collectPreference()
+    val vertical by preferences.subtitleVerticalPercent.collectPreference()
+    return SubtitleStyle(size, weight, color, opacity, outline, vertical)
+}
+
+@Composable
 private fun VideoArea(
     viewModel: PlayerViewModel,
     preferences: PlayerPreferences,
     system: PlayerSystemControls,
-    fullscreen: Boolean,
-    minimal: Boolean,
+    mode: VideoMode,
     videoSurface: @Composable (Modifier) -> Unit,
     onBack: () -> Unit,
+    onToggleFullscreen: () -> Unit,
+    onEnterPip: (() -> Unit)?,
     onSheet: (PlayerSheet) -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
     val position by viewModel.position.collectAsState()
     val cues by viewModel.cues.collectAsState()
-    val subtitleSize by preferences.subtitleSize.collectPreference()
-    val subtitleBackground by preferences.subtitleBackground.collectPreference()
+    val style = subtitleStyle(preferences)
+    val notice by viewModel.notices.collectAsState(null)
     val step by preferences.doubleTapSeconds.collectPreference()
     var controlsVisible by remember { mutableStateOf(true) }
     var scrubbing by remember { mutableStateOf(false) }
@@ -216,6 +314,8 @@ private fun VideoArea(
     var interaction by remember { mutableIntStateOf(0) }
     val gestures = remember { GestureUiState() }
     val density = LocalDensity.current
+    val minimal = mode == VideoMode.PIP
+    val fullscreen = mode != VideoMode.PORTRAIT
 
     val keepVisible = !state.isPlaying || scrubbing || state.phase == PlayerPhase.FAILED
     LaunchedEffect(controlsVisible, keepVisible, interaction) {
@@ -240,7 +340,7 @@ private fun VideoArea(
 
     Box(Modifier.fillMaxSize().background(Color.Black).clipToBounds()) {
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            val (width, height) = eu.kanade.tachiyomi.ui.player.PlayerGestures.videoSize(
+            val (width, height) = PlayerGestures.videoSize(
                 constraints.maxWidth,
                 constraints.maxHeight,
                 state.videoWidth,
@@ -251,14 +351,14 @@ private fun VideoArea(
             with(density) { videoSurface(Modifier.requiredSize(width.toDp(), height.toDp())) }
         }
 
-        val showChrome = controlsVisible && !state.locked && !minimal
+        val showChrome = controlsVisible && !state.locked && !minimal && state.phase != PlayerPhase.FAILED
         val subtitleInset = when {
             minimal -> 8.dp
-            showChrome && fullscreen -> 150.dp
-            showChrome -> 96.dp
+            showChrome && fullscreen -> 130.dp
+            showChrome -> 52.dp
             else -> if (fullscreen) 32.dp else 12.dp
         }
-        SubtitleOverlay(cues, if (fullscreen) subtitleSize else subtitleSize * 3 / 4, subtitleBackground, subtitleInset)
+        SubtitleOverlay(cues, style, if (fullscreen) 1f else 0.75f, subtitleInset)
         if (minimal) return@Box
 
         PlayerGestureLayer(
@@ -287,11 +387,10 @@ private fun VideoArea(
         SeekRipple(gestures.seekSide, gestures.seekTotal, gestures.seekTick)
 
         Column(
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 72.dp else 52.dp),
+            modifier = Modifier.align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (state.boosting) BoostBadge()
             gestures.levelKind?.let { kind ->
                 LevelHud(
                     label = stringResource(
@@ -301,73 +400,69 @@ private fun VideoArea(
                     max = if (kind == LevelKind.BRIGHTNESS) 1f else system.maxVolume,
                 )
             }
-            gestures.scrubTarget?.let { ScrubBubble(it, gestures.scrubDelta) }
-            PlayerToastView(state.toast)
+            gestures.scrubTarget?.let { ScrubBubble(it, gestures.scrubDelta, state.episode?.still ?: state.artworkUrl) }
         }
+        if (state.boosting) BoostBadge(Modifier.align(Alignment.TopCenter).padding(top = 24.dp))
 
-        val chromePadding = if (fullscreen) {
-            Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(horizontal = 16.dp, vertical = 10.dp)
-        } else {
-            Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
-        }
+        val cutout = if (fullscreen) Modifier.windowInsetsPadding(WindowInsets.displayCutout) else Modifier
         AnimatedVisibility(visible = showChrome, enter = fadeIn(), exit = fadeOut()) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = 0.45f),
-                            0.3f to Color.Transparent,
-                            0.7f to Color.Transparent,
-                            1f to Color.Black.copy(alpha = 0.55f),
+            Box(Modifier.fillMaxSize().background(ControlsScrim)) {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .then(cutout)
+                        .padding(
+                            horizontal = if (fullscreen) 24.dp else 10.dp,
+                            vertical = if (fullscreen) 14.dp else 6.dp,
                         ),
-                    )
-                    .then(chromePadding),
-            ) {
-                PlayerTopBar(
-                    state = state,
-                    onBack = onBack,
-                    onLock = {
-                        viewModel.setLocked(true)
-                        unlockVisible = true
-                    },
-                    onSettings = { openSheet(PlayerSheet.MORE) },
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
-                if (state.phase != PlayerPhase.FAILED) {
-                    PlayerCenterControls(
+                ) {
+                    PlayerTopBar(
                         state = state,
-                        hasNext = state.episodes.indexOfFirst { it.id == state.episode?.id } in
-                            0 until state.episodes.lastIndex,
-                        onPrevious = {
-                            bump()
-                            viewModel.previous()
+                        fullscreen = fullscreen,
+                        onBack = onBack,
+                        onLock = {
+                            viewModel.setLocked(true)
+                            unlockVisible = true
                         },
-                        onTogglePlay = {
+                        onSettings = { openSheet(PlayerSheet.MORE) },
+                        onPip = onEnterPip,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    PlayerBottomBar(
+                        state = state,
+                        position = position,
+                        fullscreen = fullscreen,
+                        onSeek = {
                             bump()
-                            viewModel.togglePlay()
+                            viewModel.seekTo(it)
                         },
-                        onNext = {
+                        onScrubbing = { scrubbing = it },
+                        onSheet = openSheet,
+                        onCycleFit = {
                             bump()
-                            viewModel.next()
+                            viewModel.cycleFit()
                         },
-                        modifier = Modifier.align(Alignment.Center),
+                        onToggleFullscreen = onToggleFullscreen,
                     )
                 }
-                PlayerBottomBar(
+                PlayerCenterControls(
                     state = state,
-                    position = position,
-                    onSeek = {
+                    hasNext = state.episodes.indexOfFirst { it.id == state.episode?.id } in
+                        0 until state.episodes.lastIndex,
+                    compact = !fullscreen,
+                    onPrevious = {
                         bump()
-                        viewModel.seekTo(it)
+                        viewModel.previous()
                     },
-                    onScrubbing = { scrubbing = it },
-                    onSheet = openSheet,
-                    onCycleFit = {
+                    onTogglePlay = {
                         bump()
-                        viewModel.cycleFit()
+                        viewModel.togglePlay()
                     },
-                    modifier = Modifier.align(Alignment.BottomCenter),
+                    onNext = {
+                        bump()
+                        viewModel.next()
+                    },
+                    modifier = Modifier.align(Alignment.Center),
                 )
             }
         }
@@ -377,56 +472,92 @@ private fun VideoArea(
                 visible = unlockVisible,
                 enter = fadeIn(),
                 exit = fadeOut(),
-                modifier = Modifier.align(Alignment.TopCenter).then(chromePadding).padding(top = 8.dp),
+                modifier = Modifier.align(Alignment.Center),
             ) {
                 Row(
                     modifier = Modifier
-                        .glassPanel(RoundedCornerShape(50))
+                        .readerGlass(RoundedCornerShape(50))
                         .clickable {
                             viewModel.setLocked(false)
                             controlsVisible = true
                             bump()
                         }
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 18.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(MaterialSymbols.Rounded.Lock, contentDescription = null)
+                    Icon(MaterialSymbols.Rounded.Lock, contentDescription = null, tint = Color.White)
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(MR.strings.player_unlock), fontWeight = FontWeight.SemiBold)
+                    Text(
+                        stringResource(MR.strings.player_unlock),
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp,
+                        color = Color.White,
+                    )
                 }
             }
         }
 
-        val pillBottom = when {
-            showChrome && fullscreen -> 150.dp
-            showChrome -> 100.dp
-            else -> if (fullscreen) 36.dp else 12.dp
+        // What floats over the video regardless of the controls (iOS `PlayerOverlays`).
+        // The player's own toast, then the caller's notice ("AniList updated · Undo"), like iOS stacks them.
+        Column(
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 70.dp else 50.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PlayerToastView(state.toast, onUndo = viewModel::undoSkip)
+            PlayerNoticeView(notice, viewModel::noticeAction, viewModel::dismissNotice)
+        }
+
+        state.subtitleSync?.let { sync ->
+            SyncBanner(
+                step = sync.step,
+                text = sync.text,
+                onTap = viewModel::subtitleSyncTap,
+                onDone = viewModel::finishSubtitleSync,
+                onCancel = viewModel::cancelSubtitleSync,
+                modifier = Modifier.align(Alignment.TopCenter).then(cutout).padding(top = 56.dp),
+            )
+        }
+
+        val pillBottom = if (controlsVisible && !state.locked) {
+            if (fullscreen) 120.dp else 52.dp
+        } else {
+            if (fullscreen) 28.dp else 12.dp
         }
         if (!state.locked) {
-            Column(
+            Row(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .then(chromePadding)
-                    .padding(bottom = pillBottom - if (fullscreen) 10.dp else 4.dp),
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .then(cutout)
+                    .padding(horizontal = if (fullscreen) 28.dp else 12.dp)
+                    .padding(bottom = pillBottom),
+                verticalAlignment = Alignment.Bottom,
             ) {
-                state.skipPill?.let { SkipPill(it, onSkip = { viewModel.skipSegment(it) }) }
+                state.resumePrompt?.let { ResumePill(it, onStartOver = viewModel::startOver) }
+                Spacer(Modifier.weight(1f))
+                val pill = state.skipPill
                 val upNext = state.upNext
-                if (upNext != null && upNext.countdown == null) NextEpisodePill(onClick = viewModel::playUpNext)
-                if (upNext?.countdown != null) {
-                    UpNextCard(upNext, onPlay = viewModel::playUpNext, onCancel = viewModel::cancelUpNext)
+                when {
+                    pill != null -> SkipPill(pill, onSkip = { viewModel.skipSegment(pill) })
+                    upNext != null && upNext.countdown == null -> NextEpisodePill(onClick = viewModel::playUpNext)
                 }
             }
-            state.resumePrompt?.let { prompt ->
-                ResumePill(
-                    prompt = prompt,
-                    onStartOver = viewModel::startOver,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .then(chromePadding)
-                        .padding(bottom = pillBottom - if (fullscreen) 10.dp else 4.dp),
-                )
+            val upNext = state.upNext
+            AnimatedVisibility(
+                visible = upNext?.countdown != null,
+                enter = scaleIn(initialScale = 0.92f) + fadeIn(),
+                exit = scaleOut(targetScale = 0.92f) + fadeOut(),
+                modifier = Modifier.align(Alignment.Center).padding(16.dp),
+            ) {
+                if (upNext != null) {
+                    UpNextCard(
+                        upNext,
+                        fallbackStill = state.artworkUrl,
+                        onPlay = viewModel::playUpNext,
+                        onCancel = viewModel::cancelUpNext,
+                    )
+                }
             }
         }
 
@@ -434,6 +565,7 @@ private fun VideoArea(
             if (state.phase == PlayerPhase.FAILED) {
                 DeadEndCard(
                     deadEnd = deadEnd,
+                    showSources = state.streams.size > 1,
                     onRetry = viewModel::retry,
                     onPickSource = { openSheet(PlayerSheet.SOURCES) },
                     onBack = onBack,
@@ -444,72 +576,215 @@ private fun VideoArea(
     }
 }
 
-/** Below the video in portrait: title, episode, sub/dub, source, then the episode list. */
+/** Two-tap sync: "Tap when you hear" a line, then a later one. */
+@Composable
+private fun SyncBanner(
+    step: Int,
+    text: String,
+    onTap: () -> Unit,
+    onDone: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .widthIn(max = 420.dp)
+            .readerGlass(RoundedCornerShape(20.dp), tint = 0.55f)
+            .padding(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            stringResource(MR.strings.player_sync_step, step),
+            fontSize = 12.sp,
+            color = Color.White.copy(alpha = 0.7f),
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(stringResource(MR.strings.player_sync_hint), fontSize = 13.sp, color = Color.White)
+        Text(
+            text = styled(text),
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White,
+            textAlign = TextAlign.Center,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SyncButton(stringResource(MR.strings.player_sync_now), primary = true, onClick = onTap)
+            if (step == 2) SyncButton(stringResource(MR.strings.player_sync_done), primary = false, onClick = onDone)
+            SyncButton(stringResource(MR.strings.action_cancel), primary = false, onClick = onCancel)
+        }
+    }
+}
+
+@Composable
+private fun SyncButton(text: String, primary: Boolean, onClick: () -> Unit) {
+    Text(
+        text = text,
+        color = if (primary) Color.Black else Color.White,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (primary) Color.White else ControlFill)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+    )
+}
+
+/** iOS `PlayerWatchPage`: title, quick actions, the version picker and the episode list under the video. */
 @Composable
 private fun WatchPage(viewModel: PlayerViewModel, onSheet: (PlayerSheet) -> Unit) {
     val state by viewModel.state.collectAsState()
-    LazyColumn(Modifier.fillMaxSize()) {
-        item {
-            Column(
-                Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(state.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    val seasons = remember(state.episodes) { state.episodes.mapNotNull { it.season }.distinct().sorted() }
+    var season by remember(state.episode?.season) { mutableStateOf(state.episode?.season) }
+    val shown = if (seasons.size > 1) state.episodes.filter { it.season == season } else state.episodes
+    val listState = rememberLazyListState()
+    val current = shown.indexOfFirst { it.id == state.episode?.id }
+    LaunchedEffect(state.episode?.id) {
+        // Header, actions, picker and the "Episodes" title come first.
+        if (current > 0) listState.animateScrollToItem(current + 3)
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize().background(PageBackground),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item(key = "header") {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    state.title,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 val line = episodeLine(state.episode)
-                if (line.isNotEmpty()) Text(line, color = Glass.Secondary)
+                if (line.isNotEmpty()) Text(line, color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp)
                 state.activeStream?.let { stream ->
-                    val label = listOfNotNull(stream.label, stream.quality).joinToString(" · ")
+                    val kind = stream.kind.takeIf { it != StreamKind.UNKNOWN }?.let { kindTitle(it) }
                     Text(
-                        text = "${stringResource(MR.strings.player_sources)}: $label",
-                        color = Color(0xFF0A84FF),
-                        fontSize = 13.sp,
-                        modifier = Modifier
-                            .padding(top = 4.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { onSheet(PlayerSheet.SOURCES) }
-                            .padding(vertical = 4.dp),
+                        text = listOfNotNull(stream.label, stream.quality, kind).joinToString(" · "),
+                        color = Color.White.copy(alpha = 0.5f),
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+        }
+        item(key = "actions") {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    ControlLabel(
+                        MaterialSymbols.Rounded.Speed,
+                        if (state.rate == 1f) stringResource(MR.strings.player_speed) else "${formatRate(state.rate)}×",
+                        { onSheet(PlayerSheet.SPEED) },
+                    )
+                }
+                item {
+                    ControlLabel(
+                        MaterialSymbols.Rounded.Subtitles,
+                        stringResource(MR.strings.player_audio_subs),
+                        { onSheet(PlayerSheet.AUDIO_SUBS) },
+                    )
+                }
+                item {
+                    ControlLabel(MaterialSymbols.Rounded.Tune, qualityLabel(state), { onSheet(PlayerSheet.QUALITY) })
+                }
+                item {
+                    ControlLabel(
+                        MaterialSymbols.Rounded.Storage,
+                        stringResource(MR.strings.player_sources),
+                        { onSheet(PlayerSheet.SOURCES) },
+                    )
+                }
+                item {
+                    ControlLabel(
+                        MaterialSymbols.Rounded.Settings,
+                        stringResource(MR.strings.action_settings),
+                        { onSheet(PlayerSheet.MORE) },
                     )
                 }
             }
         }
         if (state.availableKinds.size > 1) {
-            item {
-                Row(
-                    Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    state.availableKinds.forEach { kind ->
-                        val on = kind == state.kind
+            item(key = "kinds") {
+                KindPicker(state.availableKinds, state.kind, viewModel::switchKind)
+            }
+        }
+        item(key = "episodesTitle") {
+            Text(
+                text = stringResource(MR.strings.player_episodes),
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 17.sp,
+                color = Color.White,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+        if (seasons.size > 1) {
+            item(key = "seasons") {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(seasons) { number ->
+                        val on = number == season
                         Text(
-                            text = stringResource(
-                                when (kind) {
-                                    StreamKind.DUB -> MR.strings.player_dub
-                                    StreamKind.RAW -> MR.strings.player_raw
-                                    else -> MR.strings.player_sub
-                                },
-                            ),
-                            color = if (on) Color.Black else Color.White,
-                            fontWeight = FontWeight.SemiBold,
+                            text = stringResource(MR.strings.player_season, number),
                             fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (on) Color.Black else Color.White,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
-                                .background(if (on) Color.White else Glass.Surface)
-                                .clickable { viewModel.switchKind(kind) }
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                                .background(if (on) Color.White else ControlFill)
+                                .clickable { season = number }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
                         )
                     }
                 }
             }
         }
-        item { HorizontalDivider(color = Glass.Border) }
-        item {
+        items(shown, key = { it.id }) { episode ->
+            EpisodeRow(episode, state.artworkUrl, current = episode.id == state.episode?.id) {
+                viewModel.playEpisode(episode)
+            }
+        }
+        item { Spacer(Modifier.height(8.dp).windowInsetsPadding(WindowInsets.navigationBars)) }
+    }
+}
+
+@Composable
+private fun kindTitle(kind: StreamKind): String = stringResource(
+    when (kind) {
+        StreamKind.DUB -> MR.strings.player_dub
+        StreamKind.RAW -> MR.strings.player_raw
+        else -> MR.strings.player_sub
+    },
+)
+
+/** iOS segmented `PlayerKindPicker`: Sub · Dub · Raw. */
+@Composable
+fun KindPicker(kinds: List<StreamKind>, selected: StreamKind?, onSelect: (StreamKind) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(9.dp))
+            .background(Color.White.copy(alpha = 0.12f))
+            .padding(2.dp),
+    ) {
+        kinds.forEach { kind ->
+            val on = kind == selected
             Text(
-                text = stringResource(MR.strings.player_episodes),
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 6.dp),
+                text = kindTitle(kind),
+                color = Color.White,
+                fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(if (on) Color.White.copy(alpha = 0.3f) else Color.Transparent)
+                    .clickable { onSelect(kind) }
+                    .padding(vertical = 7.dp),
             )
         }
-        episodeItems(state.episodes, state.episode?.id, viewModel::playEpisode)
-        item { Spacer(Modifier.height(24.dp).windowInsetsPadding(WindowInsets.navigationBars)) }
     }
 }

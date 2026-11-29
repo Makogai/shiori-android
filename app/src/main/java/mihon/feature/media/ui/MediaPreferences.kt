@@ -47,8 +47,11 @@ object MediaModes {
 class MediaPreferences(
     private val preferenceStore: PreferenceStore,
 ) {
-    /** The "Anime, Movies & TV" feature switch. Off means the manga app, unchanged. */
-    val enabled: Preference<Boolean> = preferenceStore.getBoolean("pref_media_enabled", false)
+    /**
+     * The "Anime, Movies & TV" feature switch. Off means the manga app, unchanged. On unless the user turned it off
+     * (an unset preference reads as the default, so existing installs get it too).
+     */
+    val enabled: Preference<Boolean> = preferenceStore.getBoolean("pref_media_enabled", true)
 
     val mode: Preference<MediaMode> = preferenceStore.getEnum("pref_media_mode", MediaMode.MANGA)
 
@@ -69,4 +72,12 @@ class MediaPreferences(
     /** The stream label (server) the user last ended up on for a title. */
     fun rememberedLabel(mediaKey: String): Preference<String> =
         preferenceStore.getString("pref_media_label_${mediaKey.hashCode()}", "")
+
+    /** The subtitle language (or "off") the user picked for a title; empty when never picked. */
+    fun subtitleLanguage(mediaKey: String): Preference<String> =
+        preferenceStore.getString("pref_media_sub_lang_${mediaKey.hashCode()}", "")
+
+    /** The audio language the user picked for a title; empty when never picked. */
+    fun audioLanguage(mediaKey: String): Preference<String> =
+        preferenceStore.getString("pref_media_audio_lang_${mediaKey.hashCode()}", "")
 }

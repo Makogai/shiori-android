@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
@@ -15,6 +16,7 @@ import eu.kanade.presentation.components.tabRootScrollBehavior
 import eu.kanade.presentation.more.settings.screen.about.AboutScreen
 import eu.kanade.tachiyomi.ui.more.DownloadQueueState
 import eu.kanade.tachiyomi.ui.setting.SettingsScreen
+import mihon.app.di.appGraph
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.ChromeReaderMode
 import mihon.icons.materialsymbols.automirroredrounded.Help
@@ -31,6 +33,7 @@ import mihon.icons.materialsymbols.rounded.Info
 import mihon.icons.materialsymbols.rounded.Lock
 import mihon.icons.materialsymbols.rounded.Palette
 import mihon.icons.materialsymbols.rounded.QueryStats
+import mihon.icons.materialsymbols.rounded.SmartDisplay
 import mihon.icons.materialsymbols.rounded.Storage
 import mihon.icons.materialsymbols.rounded.Sync
 import mihon.icons.materialsymbols.roundedfilled.VolunteerActivism
@@ -46,6 +49,7 @@ import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.theme.GroupedSection
 import tachiyomi.presentation.core.theme.IosColors
+import tachiyomi.presentation.core.util.collectAsState
 
 /**
  * The Settings tab, grouped as the iOS app's Settings: quick toggles, tools, then every settings page,
@@ -67,6 +71,8 @@ fun MoreScreen(
     onClickSupport: () -> Unit,
 ) {
     val uriHandler = LocalUriHandler.current
+    val mediaEnabled by androidx.compose.ui.platform.LocalContext.current.appGraph.mediaPreferences.enabled
+        .collectAsState()
 
     Scaffold(
         topBarScrollBehavior = tabRootScrollBehavior(),
@@ -105,6 +111,20 @@ fun MoreScreen(
                         iconColor = IosColors.Gray,
                         checked = downloadedOnly,
                         onCheckedChange = onDownloadedOnlyChange,
+                    )
+                }
+            }
+            item {
+                // Kept near the top and shown even when off: it is where the media switch lives.
+                GroupedSection(modifier = Modifier.padding(top = SectionGap)) {
+                    GroupedRow(
+                        title = stringResource(MR.strings.pref_media_enabled),
+                        subtitle = stringResource(
+                            if (mediaEnabled) MR.strings.pref_media_on else MR.strings.pref_media_off,
+                        ),
+                        icon = MaterialSymbols.Rounded.SmartDisplay,
+                        iconColor = IosColors.Red,
+                        onClick = { onClickSettings(SettingsScreen.Destination.Media) },
                     )
                 }
             }
@@ -167,6 +187,15 @@ fun MoreScreen(
                         iconColor = IosColors.Green,
                         onClick = { onClickSettings(SettingsScreen.Destination.Reader) },
                     )
+                    if (mediaEnabled) {
+                        GroupedDivider()
+                        GroupedRow(
+                            title = stringResource(MR.strings.pref_category_watching),
+                            icon = MaterialSymbols.Rounded.SmartDisplay,
+                            iconColor = IosColors.Pink,
+                            onClick = { onClickSettings(SettingsScreen.Destination.Watching) },
+                        )
+                    }
                     GroupedDivider()
                     GroupedRow(
                         title = stringResource(MR.strings.pref_category_downloads),

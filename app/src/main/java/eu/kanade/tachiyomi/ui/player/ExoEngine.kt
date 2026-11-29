@@ -12,6 +12,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
+import androidx.media3.common.text.Cue
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
@@ -19,11 +21,13 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import mihon.feature.media.core.MediaStream
 import mihon.feature.media.core.StreamContainer
+import mihon.feature.media.core.SubtitleCue
 import okhttp3.OkHttpClient
 
 /**
  * Media3 ExoPlayer behind [PlayerEngine]: HLS, MP4 and MKV, one data source per stream so its headers go on every
- * playlist, segment and key request. Subtitles are drawn by our own overlay, so the text renderer is disabled.
+ * playlist, segment and key request. Subtitles are drawn by our own overlay: the text renderer stays off unless an
+ * embedded track is picked, and then its cues go to the overlay through [EngineEvent.Cues] (no SubtitleView).
  */
 @OptIn(UnstableApi::class)
 class ExoEngine(
@@ -94,6 +98,11 @@ class ExoEngine(
             listener?.invoke(trackEvent(tracks))
         }
 
+        override fun onCues(cueGroup: CueGroup) {
+            val cues = cueGroup.cues.mapNotNull(::subtitleCue)
+            listener?.invoke(EngineEvent.Cues(player.currentPosition, cues))
+        }
+
         override fun onVideoSizeChanged(videoSize: VideoSize) {
             if (videoSize.width > 0 && videoSize.height > 0) {
                 val width = (videoSize.width * videoSize.pixelWidthHeightRatio).toInt()
@@ -130,6 +139,8 @@ class ExoEngine(
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
             .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             .build()
         player.setMediaSource(source, startPositionMs.coerceAtLeast(0))
         player.prepare()
@@ -169,7 +180,24 @@ class ExoEngine(
             player.currentTracks.groups.forEachIndexed { groupIndex, group ->
                 if (group.type != C.TRACK_TYPE_AUDIO) return@forEachIndexed
                 for (track in 0 until group.length) {
-                    if (audioId(groupIndex, track) == id) {
+                    if (trackId(groupIndex, track) == id) {
+                        builder.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, track))
+                    }
+                }
+            }
+        }
+        player.trackSelectionParameters = builder.build()
+    }
+
+    override fun selectText(id: String?) {
+        val builder = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, id == null)
+        if (id != null) {
+            player.currentTracks.groups.forEachIndexed { groupIndex, group ->
+                if (group.type != C.TRACK_TYPE_TEXT) return@forEachIndexed
+                for (track in 0 until group.length) {
+                    if (trackId(groupIndex, track) == id) {
                         builder.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, track))
                     }
                 }
@@ -197,6 +225,7 @@ class ExoEngine(
         val heights = sortedSetOf<Int>(compareByDescending { it })
         val bitrates = mutableMapOf<Int, Int>()
         val audio = mutableListOf<AudioOption>()
+        val text = mutableListOf<TextTrackOption>()
         var selectedAudio: String? = null
         tracks.groups.forEachIndexed { groupIndex, group ->
             for (track in 0 until group.length) {
@@ -208,21 +237,38 @@ class ExoEngine(
                         bitrates[format.height] = maxOf(bitrates[format.height] ?: 0, format.bitrate)
                     }
                     C.TRACK_TYPE_AUDIO -> {
-                        val id = audioId(groupIndex, track)
+                        val id = trackId(groupIndex, track)
                         val label = format.label
                             ?: format.language?.let { mihon.feature.media.core.MediaLanguage.displayName(it) }
                             ?: "Track ${audio.size + 1}"
                         audio += AudioOption(id, label, format.language)
                         if (group.isTrackSelected(track)) selectedAudio = id
                     }
+                    C.TRACK_TYPE_TEXT -> {
+                        val label = format.label
+                            ?: format.language?.let { mihon.feature.media.core.MediaLanguage.displayName(it) }
+                            ?: "Track ${text.size + 1}"
+                        text += TextTrackOption(trackId(groupIndex, track), label, format.language)
+                    }
                 }
             }
         }
         val qualities = heights.map { QualityOption(it, "${it}p", bitrates[it] ?: 0) }
-        return EngineEvent.Tracks(qualities, audio, selectedAudio)
+        return EngineEvent.Tracks(qualities, audio, selectedAudio, text)
     }
 
-    private fun audioId(group: Int, track: Int) = "$group:$track"
+    private fun trackId(group: Int, track: Int) = "$group:$track"
+
+    /** Text cues only; a cue placed in the upper half (line from the top) is drawn at the top. */
+    private fun subtitleCue(cue: Cue): SubtitleCue? {
+        val text = cue.text?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val top = cue.line != Cue.DIMEN_UNSET && when (cue.lineType) {
+            Cue.LINE_TYPE_FRACTION -> cue.line < 0.5f
+            Cue.LINE_TYPE_NUMBER -> cue.line >= 0
+            else -> false
+        }
+        return SubtitleCue(0, 0, text, top)
+    }
 
     private fun describe(error: PlaybackException): String {
         val cause = error.cause

@@ -39,8 +39,10 @@ class PersonalRatings(preferenceStore: PreferenceStore, json: Json) {
     )
 
     /** Sets [manga]'s score, or clears it when [score] is null. */
-    fun setScore(manga: Manga, score: Int?) {
-        val key = manga.seriesKey
+    fun setScore(manga: Manga, score: Int?) = setScore(manga.seriesKey, score)
+
+    /** Sets the score stored under [key] (a series key, or a media entry's key), or clears it when null. */
+    fun setScore(key: String, score: Int?) {
         scores.set(if (score == null) scores.get() - key else scores.get() + (key to score.coerceIn(MIN, MAX)))
     }
 

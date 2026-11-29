@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -140,6 +141,7 @@ fun MediaPosterCell(
     badgeDescription: String? = null,
     subtitle: String? = null,
     onLongClick: (() -> Unit)? = null,
+    overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     val haptic = LocalHapticFeedback.current
     val coverShape = RoundedCornerShape(8.dp)
@@ -166,6 +168,7 @@ fun MediaPosterCell(
                 .border(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.1f), coverShape),
         ) {
             MangaCover.Book(data = cover, modifier = Modifier.fillMaxWidth(), contentDescription = title)
+            overlay()
             if (badge > 0) {
                 BadgeGroup(
                     modifier = Modifier

@@ -53,6 +53,7 @@ import eu.kanade.tachiyomi.util.system.notify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import logcat.AndroidLogcatLogger
 import logcat.LogPriority
@@ -68,6 +69,8 @@ import mihon.feature.friends.data.FriendsRepository
 import mihon.feature.friends.ui.ArenaAlerts
 import mihon.feature.friends.ui.ArenaAlertsWorker
 import mihon.feature.jssources.JsExtensionManager
+import mihon.feature.media.tracking.MediaTrackingWorker
+import mihon.feature.media.update.MediaUpdateJob
 import mihon.feature.sourcehealth.SourceHealthWorker
 import mihon.telemetry.TelemetryConfig
 import org.conscrypt.Conscrypt
@@ -155,6 +158,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
 
         setupNotificationChannels()
         SourceHealthWorker.setupTask(this)
+        MediaTrackingWorker.setupTask(this)
         ReadChapterCleanupWorker.setupTask(this)
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
@@ -186,6 +190,15 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                     cancelNotification(Notifications.ID_INCOGNITO_MODE)
                 }
             }
+            .launchIn(scope)
+
+        // Media episode updates follow the manga library's schedule, and run only with media on.
+        merge(
+            graph.mediaPreferences.enabled.changes(),
+            graph.libraryPreferences.autoUpdateInterval.changes(),
+            graph.libraryPreferences.autoUpdateDeviceRestrictions.changes(),
+        )
+            .onEach { MediaUpdateJob.setupTask(this) }
             .launchIn(scope)
 
         privacyPreferences.analytics

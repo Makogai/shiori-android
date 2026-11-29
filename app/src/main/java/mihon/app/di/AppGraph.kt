@@ -52,12 +52,16 @@ import mihon.feature.friends.ui.ArenaAlerts
 import mihon.feature.habits.HabitsPreferences
 import mihon.feature.habits.ReadingHabits
 import mihon.feature.media.runtime.MediaSourceManager
+import mihon.feature.media.tracking.MediaTrackingManager
+import mihon.feature.media.tracking.MediaTrackingPreferences
 import mihon.feature.media.ui.MediaPreferences
 import mihon.feature.media.ui.detail.MediaPlaybackLauncher
+import mihon.feature.media.ui.detail.MediaSync
 import mihon.feature.sourcehealth.SourceHealthMonitor
 import mihon.feature.sourcehealth.SourceHealthPreferences
 import mihon.feature.tracklibrary.TrackLibraryPreferences
 import nl.adaptivity.xmlutil.serialization.XML
+import shiori.domain.media.repository.MediaEpisodeRepository
 import shiori.domain.media.repository.MediaRepository
 import tachiyomi.domain.backup.service.BackupPreferences
 import tachiyomi.domain.category.interactor.GetCategories
@@ -130,6 +134,10 @@ interface AppGraph : ViewModelGraph {
     val mediaSourceManager: MediaSourceManager
     val mediaRepository: MediaRepository
     val mediaPlaybackLauncher: MediaPlaybackLauncher
+    val mediaEpisodeRepository: MediaEpisodeRepository
+    val mediaSync: MediaSync
+    val mediaTrackingManager: MediaTrackingManager
+    val mediaTrackingPreferences: MediaTrackingPreferences
     val trackerManager: TrackerManager
     val extensionManager: ExtensionManager
     val chapterCache: ChapterCache

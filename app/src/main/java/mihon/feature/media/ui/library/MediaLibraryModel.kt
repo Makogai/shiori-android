@@ -1,7 +1,9 @@
 package mihon.feature.media.ui.library
 
+import mihon.feature.media.tracking.TrackBadge
 import mihon.feature.media.ui.MediaMode
 import mihon.feature.media.ui.TvFilter
+import mihon.feature.media.ui.recents.MediaUpdates
 import shiori.domain.media.model.Media
 import shiori.domain.media.model.MediaCategory
 import shiori.domain.media.model.MediaEpisode
@@ -15,13 +17,15 @@ data class MediaLibraryEntry(
     val media: Media,
     val total: Int,
     val seen: Int,
-    /** Episodes after the last one watched, shown as the "new episodes" badge. */
+    /** Unwatched episodes found after the first sync and the last watch: the "new episodes" badge. */
     val newEpisodes: Int,
     val lastWatched: Long,
     /** The episode Play continues with, if the user started this title and hasn't finished it. */
     val resume: MediaEpisode?,
     val started: Boolean,
     val categoryIds: List<Long>,
+    /** The poster's tracker dot. */
+    val trackBadge: TrackBadge? = null,
 ) {
     val progress: Float get() = if (total == 0) 0f else seen.toFloat() / total
 
@@ -51,13 +55,13 @@ object MediaLibraryGrouping {
         val lastSeen = history.associate { it.episodeId to it.lastSeen }
         val seen = list.count { it.seen }
         val started = list.any { it.seen || it.positionMs > 0 } || history.isNotEmpty()
-        val lastSeenIndex = list.indexOfLast { it.seen }
+        val lastWatched = history.maxOfOrNull { it.lastSeen } ?: 0
         return MediaLibraryEntry(
             media = media,
             total = list.size,
             seen = seen,
-            newEpisodes = if (lastSeenIndex >= 0) list.size - lastSeenIndex - 1 else 0,
-            lastWatched = history.maxOfOrNull { it.lastSeen } ?: 0,
+            newEpisodes = MediaUpdates.newEpisodeCount(list, lastWatched),
+            lastWatched = lastWatched,
             resume = resumeEpisode(list, lastSeen),
             started = started,
             categoryIds = categoryIds,

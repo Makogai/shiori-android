@@ -77,6 +77,9 @@ class Kitsu(
 
     private val api by lazy { KitsuApi(id, client, interceptor, json) }
 
+    /** The anime library on the same login. */
+    val animeApi by lazy { KitsuAnimeApi(client.newBuilder().addInterceptor(interceptor).build(), this) }
+
     private val scorePreference by lazy { trackPreferences.kitsuScoreType }
 
     override fun getLogo() = R.drawable.brand_kitsu

@@ -20,6 +20,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +48,7 @@ import eu.kanade.presentation.components.tabRootScrollBehavior
 import eu.kanade.tachiyomi.ui.home.HomeScreen
 import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
+import mihon.feature.media.tracking.ui.TrackBadgeDot
 import mihon.feature.media.ui.MediaMode
 import mihon.feature.media.ui.MediaPosterCell
 import mihon.feature.media.ui.MediaStill
@@ -54,6 +56,7 @@ import mihon.feature.media.ui.TvFilter
 import mihon.feature.media.ui.detail.MediaDetailScreen
 import mihon.feature.media.ui.extensions.MediaExtensionsScreen
 import mihon.feature.media.ui.mediaErrorMessage
+import mihon.feature.media.update.MediaUpdateJob
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Explore
 import mihon.icons.materialsymbols.rounded.Movie
@@ -61,6 +64,7 @@ import mihon.icons.materialsymbols.rounded.SmartDisplay
 import mihon.icons.materialsymbols.rounded.Storage
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.SegmentedPicker
+import tachiyomi.presentation.core.components.material.PullRefresh
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
@@ -85,6 +89,7 @@ fun MediaLibraryScreen(mode: MediaMode) {
     val snackbar = remember { SnackbarHostState() }
     var sheetFor by remember { mutableStateOf<MediaLibraryEntry?>(null) }
     val launcher = graph.mediaPlaybackLauncher
+    val refreshing by remember { MediaUpdateJob.isRunning(context) }.collectAsState(initial = false)
 
     LifecycleResumeEffect(Unit) {
         viewModel.refresh()
@@ -130,65 +135,74 @@ fun MediaLibraryScreen(mode: MediaMode) {
             state.entries.none { it.media.kind in mode.kinds } -> MediaLibraryEmpty(mode, Modifier.padding(padding)) {
                 navigator.push(MediaExtensionsScreen())
             }
-            else -> LazyVerticalGrid(
-                columns = GridCells.Adaptive(112.dp),
-                contentPadding = PaddingValues(
-                    start = 12.dp,
-                    end = 12.dp,
-                    top = padding.calculateTopPadding(),
-                    bottom = padding.calculateBottomPadding() + 16.dp,
-                ),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.fillMaxWidth(),
+            else -> PullRefresh(
+                refreshing = refreshing,
+                enabled = true,
+                onRefresh = { MediaUpdateJob.startNow(context) },
+                indicatorPadding = PaddingValues(top = padding.calculateTopPadding()),
             ) {
-                if (mode == MediaMode.MOVIES_TV) {
-                    item(span = { GridItemSpan(maxLineSpan) }, key = "filter") {
-                        SegmentedPicker(
-                            options = listOf(
-                                stringResource(MR.strings.all),
-                                stringResource(MR.strings.media_filter_shows),
-                                stringResource(MR.strings.media_filter_movies),
-                            ),
-                            selectedIndex = tvFilter.ordinal,
-                            onSelect = { prefs.tvFilter.set(TvFilter.entries[it]) },
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(112.dp),
+                    contentPadding = PaddingValues(
+                        start = 12.dp,
+                        end = 12.dp,
+                        top = padding.calculateTopPadding(),
+                        bottom = padding.calculateBottomPadding() + 16.dp,
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (mode == MediaMode.MOVIES_TV) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "filter") {
+                            SegmentedPicker(
+                                options = listOf(
+                                    stringResource(MR.strings.all),
+                                    stringResource(MR.strings.media_filter_shows),
+                                    stringResource(MR.strings.media_filter_movies),
+                                ),
+                                selectedIndex = tvFilter.ordinal,
+                                onSelect = { prefs.tvFilter.set(TvFilter.entries[it]) },
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                    if (continueWatching.isNotEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "continue") {
+                            ContinueWatchingRow(continueWatching, onPlay = play, onOpen = open)
+                        }
+                    }
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "tabs") {
+                        CategoryCapsules(
+                            tabs = tabs,
+                            selected = tabs.indexOf(current),
+                            onSelect = { tabPreference.set(it) },
                         )
                     }
-                }
-                if (continueWatching.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }, key = "continue") {
-                        ContinueWatchingRow(continueWatching, onPlay = play, onOpen = open)
+                    val items = current?.entries.orEmpty()
+                    if (items.isEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "emptyTab") {
+                            Text(
+                                text = stringResource(MR.strings.media_category_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 32.dp),
+                            )
+                        }
                     }
-                }
-                item(span = { GridItemSpan(maxLineSpan) }, key = "tabs") {
-                    CategoryCapsules(
-                        tabs = tabs,
-                        selected = tabs.indexOf(current),
-                        onSelect = { tabPreference.set(it) },
-                    )
-                }
-                val items = current?.entries.orEmpty()
-                if (items.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }, key = "emptyTab") {
-                        Text(
-                            text = stringResource(MR.strings.media_category_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 32.dp),
+                    items(items, key = { "m" + it.media.id }) { entry ->
+                        val badgeDescription =
+                            stringResource(MR.strings.media_new_episodes_badge, entry.newEpisodes)
+                        MediaPosterCell(
+                            title = entry.media.title,
+                            cover = entry.media.thumbnailUrl,
+                            progress = entry.progress,
+                            badge = entry.newEpisodes,
+                            badgeDescription = badgeDescription,
+                            onClick = { open(entry) },
+                            onLongClick = { sheetFor = entry },
+                            overlay = { TrackBadgeDot(entry.trackBadge) },
                         )
                     }
-                }
-                items(items, key = { "m" + it.media.id }) { entry ->
-                    val badgeDescription = stringResource(MR.strings.media_new_episodes_badge, entry.newEpisodes)
-                    MediaPosterCell(
-                        title = entry.media.title,
-                        cover = entry.media.thumbnailUrl,
-                        progress = entry.progress,
-                        badge = entry.newEpisodes,
-                        badgeDescription = badgeDescription,
-                        onClick = { open(entry) },
-                        onLongClick = { sheetFor = entry },
-                    )
                 }
             }
         }

@@ -61,6 +61,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mihon.app.di.appGraph
+import mihon.feature.media.tracking.TrackingUpdateMode
 import mihon.feature.tracklibrary.TrackLibraryScreen
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.Help
@@ -70,6 +71,7 @@ import mihon.icons.materialsymbols.roundedfilled.VisibilityOff
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.util.collectAsState
 
 object SettingsTrackingScreen : SearchableSettings {
 
@@ -97,6 +99,8 @@ object SettingsTrackingScreen : SearchableSettings {
 
         val navigator = LocalNavigator.currentOrThrow
         val trackLibraryPreferences = remember { context.appGraph.trackLibraryPreferences }
+        val mediaEnabled by remember { context.appGraph.mediaPreferences.enabled }.collectAsState()
+        val mediaTracking = remember { context.appGraph.mediaTrackingPreferences }
         var offer by remember { mutableStateOf<Tracker?>(null) }
         LaunchedEffect(Unit) {
             var before: Set<Long>? = null
@@ -154,7 +158,7 @@ object SettingsTrackingScreen : SearchableSettings {
             enhancedTrackerInfo += "\n\n$missingSourcesInfo"
         }
 
-        return listOf(
+        return listOfNotNull(
             Preference.PreferenceItem.TextPreference(
                 title = stringResource(MR.strings.track_library_title),
                 subtitle = stringResource(MR.strings.track_library_summary),
@@ -170,6 +174,15 @@ object SettingsTrackingScreen : SearchableSettings {
                     .associateWith { stringResource(it.titleRes) },
                 title = stringResource(MR.strings.pref_auto_update_manga_on_mark_read),
             ),
+            Preference.PreferenceItem.ListPreference(
+                preference = mediaTracking.updateMode,
+                entries = mapOf(
+                    TrackingUpdateMode.ALWAYS to stringResource(MR.strings.media_track_mode_always),
+                    TrackingUpdateMode.ASK to stringResource(MR.strings.media_track_mode_ask),
+                    TrackingUpdateMode.NEVER to stringResource(MR.strings.media_track_mode_never),
+                ),
+                title = stringResource(MR.strings.pref_media_tracking_update),
+            ).takeIf { mediaEnabled },
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.services),
                 preferenceItems = listOf(

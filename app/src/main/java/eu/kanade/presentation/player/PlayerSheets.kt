@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -38,14 +39,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import eu.kanade.presentation.components.Glass
+import eu.kanade.tachiyomi.ui.player.OpenSubtitlesStatus
 import eu.kanade.tachiyomi.ui.player.PlayerEpisode
 import eu.kanade.tachiyomi.ui.player.PlayerPreferences
 import eu.kanade.tachiyomi.ui.player.PlayerState
 import eu.kanade.tachiyomi.ui.player.ResumeBehaviour
-import eu.kanade.tachiyomi.ui.player.SubtitleBackground
+import eu.kanade.tachiyomi.ui.player.SleepTimer
+import eu.kanade.tachiyomi.ui.player.SubtitleOrigin
+import mihon.feature.media.core.SkipMode
 import mihon.feature.media.core.StreamKind
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Check
+import mihon.icons.materialsymbols.rounded.GraphicEq
+import mihon.icons.materialsymbols.roundedfilled.CheckCircle
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
@@ -63,8 +69,15 @@ class PlayerSheetActions(
     val selectAudio: (String?) -> Unit,
     val selectSubtitle: (Int) -> Unit,
     val setSubtitleDelay: (Long) -> Unit,
+    val resetSubtitleTiming: () -> Unit,
+    val searchOpenSubtitles: () -> Unit,
+    val startSubtitleSync: () -> Unit,
     val playEpisode: (PlayerEpisode) -> Unit,
+    val setSleepMinutes: (Int) -> Unit,
+    val setSleepEndOfEpisode: () -> Unit,
+    val cancelSleepTimer: () -> Unit,
     val enterPip: (() -> Unit)?,
+    val open: (PlayerSheet) -> Unit,
     val close: () -> Unit,
 )
 
@@ -80,29 +93,70 @@ fun PlayerSheetContent(
         val index = state.episodes.indexOfFirst { it.id == state.episode?.id }
         LaunchedEffect(Unit) { if (index > 0) listState.scrollToItem(index) }
     }
-    LazyColumn(state = listState, modifier = Modifier.fillMaxWidth()) {
-        when (sheet) {
-            PlayerSheet.SPEED -> speedItems(state, actions)
-            PlayerSheet.QUALITY -> qualityItems(state, actions)
-            PlayerSheet.SOURCES -> sourceItems(state, actions)
-            PlayerSheet.AUDIO_SUBS -> audioSubItems(state, preferences, actions)
-            PlayerSheet.EPISODES -> episodeItems(state.episodes, state.episode?.id) {
-                actions.playEpisode(it)
-                actions.close()
-            }
-            PlayerSheet.MORE -> moreItems(preferences, actions)
+    Column(Modifier.fillMaxWidth()) {
+        // iOS: an inline navigation title with Done on the trailing side.
+        Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
+            Text(sheetTitle(sheet), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text(
+                text = stringResource(MR.strings.player_done),
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 8.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = actions.close)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            )
         }
-        item { Spacer(Modifier.height(16.dp)) }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                bottom = 24.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            when (sheet) {
+                PlayerSheet.SPEED -> speedItems(state, actions)
+                PlayerSheet.QUALITY -> qualityItems(state, actions)
+                PlayerSheet.SOURCES -> sourceItems(state, actions)
+                PlayerSheet.AUDIO_SUBS -> audioSubItems(state, actions)
+                PlayerSheet.SUBTITLE_STYLE -> item { SubtitleStyleEditor(preferences, Modifier.padding(top = 8.dp)) }
+                PlayerSheet.EPISODES -> episodeItems(state.episodes, state.episode?.id, state.artworkUrl) {
+                    actions.playEpisode(it)
+                    actions.close()
+                }
+                PlayerSheet.MORE -> moreItems(state, preferences, actions)
+            }
+        }
     }
 }
 
+@Composable
+private fun sheetTitle(sheet: PlayerSheet): String = stringResource(
+    when (sheet) {
+        PlayerSheet.SPEED -> MR.strings.player_speed
+        PlayerSheet.AUDIO_SUBS -> MR.strings.player_audio_subs
+        PlayerSheet.SUBTITLE_STYLE -> MR.strings.player_subtitle_style
+        PlayerSheet.QUALITY -> MR.strings.player_quality
+        PlayerSheet.SOURCES -> MR.strings.player_sources
+        PlayerSheet.EPISODES -> MR.strings.player_episodes
+        PlayerSheet.MORE -> MR.strings.player_settings
+    },
+)
+
+/** iOS `PlayerSectionHeader`: an uppercase caption. */
 private fun LazyListScope.header(text: @Composable () -> String) = item {
     Text(
-        text = text(),
-        fontSize = 13.sp,
+        text = text().uppercase(),
+        fontSize = 12.sp,
         fontWeight = FontWeight.SemiBold,
-        color = Glass.Secondary,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 6.dp),
+        color = Color.White.copy(alpha = 0.55f),
+        modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
     )
 }
 
@@ -110,11 +164,12 @@ private fun LazyListScope.note(text: @Composable () -> String) = item {
     Text(
         text = text(),
         fontSize = 13.sp,
-        color = Glass.Secondary,
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        color = Color.White.copy(alpha = 0.6f),
+        modifier = Modifier.padding(vertical = 4.dp),
     )
 }
 
+/** iOS `PlayerChoiceRow`: a rounded row, brighter and checked when it is the current choice. */
 @Composable
 private fun CheckRow(
     title: String,
@@ -126,20 +181,26 @@ private fun CheckRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White.copy(alpha = if (selected) 0.14f else 0.06f))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 title,
-                color = if (enabled) Color.White else Glass.Secondary,
+                fontSize = 17.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (enabled) Color.White else Color.White.copy(alpha = 0.45f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (subtitle != null) Text(subtitle, fontSize = 12.sp, color = Glass.Secondary, maxLines = 1)
+            if (subtitle != null) {
+                Text(subtitle, fontSize = 12.sp, color = Color.White.copy(alpha = 0.6f), maxLines = 1)
+            }
         }
-        if (selected) Icon(MaterialSymbols.Rounded.Check, contentDescription = null, tint = Color(0xFF0A84FF))
+        if (selected) Icon(MaterialSymbols.Rounded.Check, contentDescription = null, tint = Color.White)
     }
 }
 
@@ -149,7 +210,7 @@ private fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Un
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onChange(!checked) }
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, modifier = Modifier.weight(1f))
@@ -166,7 +227,7 @@ private fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Un
 private fun <T> Segments(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
     Row(
         modifier = Modifier
-            .padding(horizontal = 20.dp, vertical = 6.dp)
+            .padding(vertical = 6.dp)
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(Glass.Surface)
@@ -192,17 +253,50 @@ private fun <T> Segments(options: List<Pair<T, String>>, selected: T, onSelect: 
     }
 }
 
+private val SpeedPresets = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+
+/** iOS `PlayerSpeedPanel`: the rate large, preset capsules, a fine slider and the long-press hint. */
 private fun LazyListScope.speedItems(state: PlayerState, actions: PlayerSheetActions) {
-    header { stringResource(MR.strings.player_speed) }
-    PlayerSpeeds.forEach { speed ->
-        item {
-            CheckRow(
-                title = if (speed == 1f) stringResource(MR.strings.player_normal_speed) else "${formatRate(speed)}×",
-                selected = state.rate == speed,
+    item {
+        Column(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text("${formatRate(state.rate)}×", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                maxItemsInEachRow = 4,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                actions.setRate(speed)
-                actions.close()
+                SpeedPresets.forEach { rate ->
+                    Text(
+                        text = "${formatRate(rate)}×",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = if (state.rate == rate) 0.3f else 0.08f))
+                            .clickable { actions.setRate(rate) }
+                            .padding(vertical = 10.dp),
+                    )
+                }
             }
+            Slider(
+                value = state.rate,
+                onValueChange = { actions.setRate((it * 20).roundToInt() / 20f) },
+                valueRange = 0.25f..3f,
+                colors = glassSlider(),
+            )
+            Text(
+                stringResource(MR.strings.player_speed_hint),
+                fontSize = 12.sp,
+                color = Color.White.copy(alpha = 0.6f),
+            )
         }
     }
 }
@@ -277,11 +371,7 @@ private fun LazyListScope.sourceItems(state: PlayerState, actions: PlayerSheetAc
     }
 }
 
-private fun LazyListScope.audioSubItems(
-    state: PlayerState,
-    preferences: PlayerPreferences,
-    actions: PlayerSheetActions,
-) {
+private fun LazyListScope.audioSubItems(state: PlayerState, actions: PlayerSheetActions) {
     header { stringResource(MR.strings.player_audio) }
     if (state.audioTracks.size <= 1) {
         note { stringResource(MR.strings.player_no_audio) }
@@ -301,60 +391,81 @@ private fun LazyListScope.audioSubItems(
         }
         state.subtitles.forEachIndexed { index, option ->
             item {
-                CheckRow(option.label, selected = index == state.selectedSubtitle) { actions.selectSubtitle(index) }
+                CheckRow(
+                    title = option.label,
+                    subtitle = when (option.origin) {
+                        SubtitleOrigin.SOURCE -> null
+                        SubtitleOrigin.EMBEDDED -> stringResource(MR.strings.player_subtitle_embedded)
+                        SubtitleOrigin.OPENSUBTITLES -> "OpenSubtitles"
+                    },
+                    selected = index == state.selectedSubtitle,
+                ) { actions.selectSubtitle(index) }
             }
         }
+    }
+    when (state.openSubtitles) {
+        OpenSubtitlesStatus.UNAVAILABLE, OpenSubtitlesStatus.LOADED -> Unit
+        OpenSubtitlesStatus.IDLE -> item {
+            CheckRow(
+                stringResource(MR.strings.player_search_opensubtitles),
+                selected = false,
+                onClick = actions.searchOpenSubtitles,
+            )
+        }
+        OpenSubtitlesStatus.LOADING -> note { stringResource(MR.strings.player_opensubtitles_loading) }
+        OpenSubtitlesStatus.EMPTY -> note { stringResource(MR.strings.player_opensubtitles_empty) }
+    }
+    if (state.selectedSubtitle >= 0) {
         item {
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+            Column(Modifier.padding(vertical = 4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val seconds = state.subtitleDelayMs / 1000f
                     Text(
                         stringResource(MR.strings.player_subtitle_delay, "%+.1f s".format(seconds)),
                         modifier = Modifier.weight(1f),
                     )
-                    Text(
-                        text = stringResource(MR.strings.player_reset),
-                        color = Color(0xFF0A84FF),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { actions.setSubtitleDelay(0) }
-                            .padding(8.dp),
-                    )
+                    TextAction(stringResource(MR.strings.player_reset), actions.resetSubtitleTiming)
                 }
                 Slider(
-                    value = state.subtitleDelayMs.toFloat(),
+                    value = state.subtitleDelayMs.toFloat().coerceIn(-10_000f, 10_000f),
                     onValueChange = { actions.setSubtitleDelay((it / 100f).roundToLong() * 100) },
                     valueRange = -10_000f..10_000f,
                     colors = glassSlider(),
                 )
             }
         }
-    }
-    item {
-        val size by preferences.subtitleSize.collectAsState()
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
-            Text("${stringResource(MR.strings.player_subtitle_size)} $size%")
-            Slider(
-                value = size.toFloat(),
-                onValueChange = { preferences.subtitleSize.set((it / 10).roundToInt() * 10) },
-                valueRange = 50f..200f,
-                colors = glassSlider(),
-            )
+        val embedded = state.subtitles.getOrNull(state.selectedSubtitle)?.origin == SubtitleOrigin.EMBEDDED
+        if (!embedded) {
+            item {
+                CheckRow(
+                    title = stringResource(MR.strings.player_subtitle_sync),
+                    subtitle = stringResource(MR.strings.player_subtitle_sync_summary),
+                    selected = false,
+                ) {
+                    actions.startSubtitleSync()
+                    actions.close()
+                }
+            }
         }
     }
-    header { stringResource(MR.strings.player_subtitle_background) }
     item {
-        val background by preferences.subtitleBackground.collectAsState()
-        Segments(
-            options = listOf(
-                SubtitleBackground.NONE to stringResource(MR.strings.player_subtitle_bg_none),
-                SubtitleBackground.SHADOW to stringResource(MR.strings.player_subtitle_bg_shadow),
-                SubtitleBackground.BOX to stringResource(MR.strings.player_subtitle_bg_box),
-            ),
-            selected = background,
-            onSelect = preferences.subtitleBackground::set,
-        )
+        CheckRow(stringResource(MR.strings.player_subtitle_style), selected = false) {
+            actions.open(PlayerSheet.SUBTITLE_STYLE)
+        }
     }
+}
+
+@Composable
+private fun TextAction(text: String, onClick: () -> Unit) {
+    Text(
+        text = text,
+        color = Color.White,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(8.dp),
+    )
 }
 
 @Composable
@@ -367,74 +478,86 @@ private fun glassSlider() = SliderDefaults.colors(
 fun LazyListScope.episodeItems(
     episodes: List<PlayerEpisode>,
     currentId: String?,
+    fallbackStill: String?,
     onClick: (PlayerEpisode) -> Unit,
 ) {
     itemsIndexed(episodes, key = { _, it -> it.id }) { _, episode ->
-        EpisodeRow(episode, current = episode.id == currentId, onClick = { onClick(episode) })
+        EpisodeRow(episode, fallbackStill, current = episode.id == currentId, onClick = { onClick(episode) })
     }
 }
 
+/** iOS `PlayerEpisodeRow`: still, "E5" (accent when playing), filler badge, title and the watched check. */
 @Composable
-fun EpisodeRow(episode: PlayerEpisode, current: Boolean, onClick: () -> Unit) {
+fun EpisodeRow(episode: PlayerEpisode, fallbackStill: String?, current: Boolean, onClick: () -> Unit) {
+    val primary = androidx.compose.material3.MaterialTheme.colorScheme.primary
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (current) Color.White.copy(alpha = 0.08f) else Color.Transparent)
+            .alpha(if (episode.seen && !current) 0.7f else 1f)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White.copy(alpha = if (current) 0.12f else 0f))
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(6.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .width(120.dp)
-                .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(8.dp))
-                .background(Glass.Surface),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (episode.still != null) {
-                AsyncImage(
-                    model = episode.still,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize(),
+        EpisodeStill(episode, fallbackStill, Modifier.width(120.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = shortLabel(episode),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (current) primary else Color.White.copy(alpha = 0.7f),
                 )
-            } else {
-                Text(formatNumber(episode.number), fontWeight = FontWeight.SemiBold, color = Glass.Secondary)
+                if (episode.filler) {
+                    Text(
+                        text = stringResource(MR.strings.player_filler).uppercase(),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xFFFF9F0A).copy(alpha = 0.8f))
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
+                if (current) {
+                    Icon(
+                        MaterialSymbols.Rounded.GraphicEq,
+                        contentDescription = stringResource(MR.strings.player_playing),
+                        tint = primary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
             }
-            if (episode.durationMs > 0 && episode.positionMs > 0 && !episode.seen) {
-                Box(
-                    Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth((episode.positionMs.toFloat() / episode.durationMs).coerceIn(0f, 1f))
-                        .height(3.dp)
-                        .background(Color(0xFFFF453A)),
-                )
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = episodeLine(episode),
+                text = episode.title?.takeIf { it.isNotBlank() }
+                    ?: stringResource(MR.strings.player_episode_title, formatNumber(episode.number)),
+                fontSize = 15.sp,
                 fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
+                color = Color.White,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                fontSize = 14.sp,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (episode.filler) Badge(stringResource(MR.strings.player_filler), Color(0xFFFF9F0A))
-                if (current) Badge(stringResource(MR.strings.player_playing), Color(0xFF0A84FF))
-            }
         }
         if (episode.seen) {
             Icon(
-                MaterialSymbols.Rounded.Check,
+                MaterialSymbols.RoundedFilled.CheckCircle,
                 contentDescription = stringResource(MR.strings.player_watched),
-                tint = Glass.Secondary,
-                modifier = Modifier.size(20.dp),
+                tint = Color.White.copy(alpha = 0.6f),
+                modifier = Modifier.size(22.dp),
             )
         }
     }
+}
+
+/** "S1·E5" or "E5". */
+@Composable
+private fun shortLabel(episode: PlayerEpisode): String {
+    val number = formatNumber(episode.number)
+    return episode.season?.let { stringResource(MR.strings.player_season_episode, it, number) }
+        ?: stringResource(MR.strings.player_episode_short, number)
 }
 
 @Composable
@@ -451,7 +574,53 @@ private fun Badge(text: String, color: Color) {
     )
 }
 
-private fun LazyListScope.moreItems(preferences: PlayerPreferences, actions: PlayerSheetActions) {
+private fun LazyListScope.moreItems(state: PlayerState, preferences: PlayerPreferences, actions: PlayerSheetActions) {
+    header { stringResource(MR.strings.player_sleep_timer) }
+    item {
+        val timer = state.sleepTimer
+        val selected = when {
+            timer == null -> 0
+            timer.endOfEpisode -> -1
+            else -> -2
+        }
+        val options = listOf(0 to stringResource(MR.strings.player_sleep_off)) +
+            SleepTimer.MINUTES.map { it to stringResource(MR.strings.player_minutes_short, it) } +
+            listOf(-1 to stringResource(MR.strings.player_sleep_end_of_episode))
+        androidx.compose.foundation.lazy.LazyRow(
+
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(options.size) { i ->
+                val (value, label) = options[i]
+                val on = value == selected
+                Text(
+                    text = label,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (on) Color.Black else Color.White,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (on) Color.White else Glass.Surface)
+                        .clickable {
+                            when (value) {
+                                0 -> actions.cancelSleepTimer()
+                                -1 -> actions.setSleepEndOfEpisode()
+                                else -> actions.setSleepMinutes(value)
+                            }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                )
+            }
+        }
+    }
+    state.sleepRemainingMs?.let { remaining ->
+        note {
+            stringResource(
+                MR.strings.player_sleep_in,
+                eu.kanade.tachiyomi.ui.player.PlayerGestures.formatTime(remaining),
+            )
+        }
+    }
     actions.enterPip?.let { enter ->
         item {
             CheckRow(stringResource(MR.strings.player_pip), selected = false) {
@@ -478,17 +647,24 @@ private fun LazyListScope.moreItems(preferences: PlayerPreferences, actions: Pla
         val value by preferences.skipFiller.collectAsState()
         SwitchRow(stringResource(MR.strings.player_skip_filler), value, preferences.skipFiller::set)
     }
-    item {
-        val value by preferences.autoSkipOpening.collectAsState()
-        SwitchRow(stringResource(MR.strings.player_auto_skip_op), value, preferences.autoSkipOpening::set)
-    }
-    item {
-        val value by preferences.autoSkipEnding.collectAsState()
-        SwitchRow(stringResource(MR.strings.player_auto_skip_ed), value, preferences.autoSkipEnding::set)
-    }
-    item {
-        val value by preferences.autoSkipRecap.collectAsState()
-        SwitchRow(stringResource(MR.strings.player_auto_skip_recap), value, preferences.autoSkipRecap::set)
+    listOf(
+        preferences.skipIntro to MR.strings.player_skip_intro_mode,
+        preferences.skipOutro to MR.strings.player_skip_outro_mode,
+        preferences.skipRecap to MR.strings.player_skip_recap_mode,
+    ).forEach { (preference, title) ->
+        header { stringResource(title) }
+        item {
+            val value by preference.collectAsState()
+            Segments(
+                options = listOf(
+                    SkipMode.OFF to stringResource(MR.strings.player_skip_mode_off),
+                    SkipMode.BUTTON to stringResource(MR.strings.player_skip_mode_button),
+                    SkipMode.AUTO to stringResource(MR.strings.player_skip_mode_auto),
+                ),
+                selected = value,
+                onSelect = preference::set,
+            )
+        }
     }
     item {
         val value by preferences.volumeBoost.collectAsState()

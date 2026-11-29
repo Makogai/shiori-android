@@ -6,10 +6,13 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.tachiyomi.ui.player.PlayerActivity
+import kotlinx.coroutines.flow.map
 import mihon.feature.media.core.MediaStream
 import mihon.feature.media.runtime.MediaOptions
 import mihon.feature.media.runtime.MediaSourceHost
 import mihon.feature.media.runtime.MediaSourceManager
+import mihon.feature.media.tracking.MediaTrackingManager
+import mihon.feature.media.tracking.TrackingTexts
 import mihon.feature.media.ui.MediaPreferences
 import shiori.domain.media.model.Media
 import shiori.domain.media.model.MediaEpisode
@@ -28,6 +31,8 @@ class MediaPlaybackLauncher(
     private val sources: MediaSourceManager,
     private val preferences: MediaPreferences,
     private val basePreferences: BasePreferences,
+    private val tracking: MediaTrackingManager,
+    private val appContext: Context,
 ) {
 
     fun mediaKey(media: Media) = "${media.sourceId}|${media.url}"
@@ -48,9 +53,12 @@ class MediaPlaybackLauncher(
         val key = mediaKey(media)
         val episodes = episodeRepository.getByMediaId(media.id)
         if (episodes.isEmpty()) throw IllegalStateException("No episodes")
-        val malId = mediaRepository.getExternalIdsByMediaIds(listOf(media.id))[media.id]
-            ?.firstOrNull { it.provider == "mal" }?.externalId?.toIntOrNull()
+        val externalIds = mediaRepository.getExternalIdsByMediaIds(listOf(media.id))[media.id].orEmpty()
+        val malId = externalIds.firstOrNull { it.provider == "mal" }?.externalId?.toIntOrNull()
+        val imdbId = externalIds.firstOrNull { it.provider == "imdb" }?.externalId?.takeIf { it.startsWith("tt") }
         val label = preferences.rememberedLabel(key)
+        val subtitleLanguage = preferences.subtitleLanguage(key)
+        val audioLanguage = preferences.audioLanguage(key)
         val session = MediaPlayback.session(
             media = media,
             episodes = episodes,
@@ -63,6 +71,21 @@ class MediaPlaybackLauncher(
             incognito = basePreferences.incognitoMode.get(),
             chosen = chosen,
             onStreamChosen = { stream -> stream.label?.let(label::set) },
+            imdbId = imdbId,
+            memory = TrackMemory(
+                subtitle = subtitleLanguage.get(),
+                audio = audioLanguage.get(),
+                onSubtitle = subtitleLanguage::set,
+                onAudio = audioLanguage::set,
+            ),
+            onEpisodeWatched = { tracking.launch { episodeWatched(media, it.episodeNumber, it.seasonNumber) } },
+            notices = tracking.notice.map { notice ->
+                notice?.takeIf { it.mediaId == media.id }?.let { TrackingTexts.playerNotice(appContext, it) }
+            },
+            onNoticeAction = { shown ->
+                tracking.notice.value?.takeIf { it.id == shown.id }?.let { tracking.launch { act(it) } }
+            },
+            onNoticeDismiss = { shown -> tracking.notice.value?.takeIf { it.id == shown.id }?.let(tracking::dismiss) },
         )
         context.startActivity(PlayerActivity.newIntent(context, session))
     }

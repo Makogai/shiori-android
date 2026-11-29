@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.player
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import mihon.feature.media.core.MediaStream
 import mihon.feature.media.core.StreamKind
 import java.util.UUID
@@ -34,6 +36,11 @@ data class PlayerEpisode(
  * - [onWatched] fires once per episode when [mihon.feature.media.core.WatchProgressPolicy.isWatched] first holds.
  * - [onHistory] fires once per episode when it first starts playing.
  * - [onStreamChosen] lets the caller remember the label and kind the user ends up on for this title.
+ * - [onSubtitleChosen] / [onAudioChosen] remember the language the user picks (a code, the label when the track has
+ *   none, or [mihon.feature.media.core.TrackSelection.OFF]); they come back as [rememberedSubtitle] /
+ *   [rememberedAudio].
+ * - [notices] are the caller's messages over the video (a tracker update with Undo); [onNoticeAction] runs the
+ *   notice's action and [onNoticeDismiss] closes it.
  */
 class PlaybackSession(
     val mediaId: String,
@@ -46,14 +53,30 @@ class PlaybackSession(
     val onWatched: suspend (PlayerEpisode) -> Unit = {},
     val onHistory: suspend (PlayerEpisode) -> Unit = {},
     val onStreamChosen: (PlayerEpisode, MediaStream) -> Unit = { _, _ -> },
+    val onSubtitleChosen: (String) -> Unit = {},
+    val onAudioChosen: (String) -> Unit = {},
     val malId: Int? = null,
+    /** For OpenSubtitles. */
+    val imdbId: String? = null,
+    val rememberedSubtitle: String? = null,
+    val rememberedAudio: String? = null,
     val preferredKind: StreamKind? = null,
     val rememberedLabel: String? = null,
     val incognito: Boolean = false,
+    /** Poster and backdrop: the watch page's ambient colour and the fallback for episodes without a still. */
+    val posterUrl: String? = null,
+    val backdropUrl: String? = null,
+    val description: String? = null,
+    val notices: Flow<PlayerNotice?> = flowOf(null),
+    val onNoticeAction: suspend (PlayerNotice) -> Unit = {},
+    val onNoticeDismiss: (PlayerNotice) -> Unit = {},
 ) {
     val startEpisode: PlayerEpisode
         get() = episodes.firstOrNull { it.id == startEpisodeId } ?: episodes.first()
 }
+
+/** A caller's message over the video, e.g. "AniList updated · Episode 5" with Undo. [error] ones stay until closed. */
+data class PlayerNotice(val id: Long, val text: String, val action: String? = null, val error: Boolean = false)
 
 /**
  * Hands a [PlaybackSession] (which holds lambdas, so it can't go in an Intent) to [PlayerActivity]. The intent

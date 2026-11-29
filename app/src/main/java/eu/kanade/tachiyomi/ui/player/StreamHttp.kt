@@ -14,8 +14,10 @@ import mihon.feature.media.core.MediaHttpResponse
 import mihon.feature.media.core.MediaStream
 import mihon.feature.media.core.SubtitleRef
 import okhttp3.Headers.Companion.toHeaders
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.io.IOException
 
@@ -72,13 +74,26 @@ fun streamDataSourceFactory(context: Context, client: OkHttpClient, stream: Medi
     return DefaultDataSource.Factory(context, http)
 }
 
-/** [MediaHttp] over the app's client, for AniSkip and add-ons. */
+/** [MediaHttp] over the app's client, for AniSkip, AniList and add-ons. */
 class OkHttpMediaHttp(private val client: OkHttpClient) : MediaHttp {
     override suspend fun get(
         url: String,
         headers: Map<String, String>,
     ): MediaHttpResponse = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(url).headers(headers.toHeaders()).build()
+        client.newCall(request).execute().use { MediaHttpResponse(it.code, it.body.string()) }
+    }
+
+    override suspend fun postJson(
+        url: String,
+        body: String,
+        headers: Map<String, String>,
+    ): MediaHttpResponse = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(url)
+            .headers(headers.toHeaders())
+            .post(body.toRequestBody("application/json".toMediaType()))
+            .build()
         client.newCall(request).execute().use { MediaHttpResponse(it.code, it.body.string()) }
     }
 }

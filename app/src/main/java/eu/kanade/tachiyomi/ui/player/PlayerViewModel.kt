@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,11 +15,13 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import logcat.LogPriority
 import mihon.feature.media.core.CueIndex
+import mihon.feature.media.core.EmbeddedCueTimeline
 import mihon.feature.media.core.EpisodeCandidate
 import mihon.feature.media.core.MediaLanguage
 import mihon.feature.media.core.MediaStream
 import mihon.feature.media.core.NextEpisodeRule
 import mihon.feature.media.core.SkipLogic
+import mihon.feature.media.core.SkipMode
 import mihon.feature.media.core.SkipSegment
 import mihon.feature.media.core.SkipType
 import mihon.feature.media.core.StreamKind
@@ -26,6 +29,10 @@ import mihon.feature.media.core.StreamPreferences
 import mihon.feature.media.core.StreamRanker
 import mihon.feature.media.core.SubtitleCue
 import mihon.feature.media.core.SubtitleParser
+import mihon.feature.media.core.SubtitleRef
+import mihon.feature.media.core.SubtitleSync
+import mihon.feature.media.core.SubtitleSyncPlan
+import mihon.feature.media.core.TrackSelection
 import mihon.feature.media.core.WatchProgressPolicy
 import tachiyomi.core.common.util.system.logcat
 import kotlin.math.abs
@@ -41,11 +48,21 @@ class PlayerViewModel(
     private val subtitleFetcher: SubtitleFetcher,
     private val skipTimes: suspend (malId: Int, episode: Int, durationMs: Long) -> List<SkipSegment> =
         { _, _, _ -> emptyList() },
+    /** OpenSubtitles by IMDb id; season and episode are null for a movie. */
+    private val openSubtitles: suspend (imdbId: String, season: Int?, episode: Int?) -> List<SubtitleRef> =
+        { _, _, _ -> emptyList() },
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
-        PlayerState(title = session.title, episodes = session.episodes, fit = settings.defaultFit),
+        PlayerState(
+            title = session.title,
+            artworkUrl = session.backdropUrl ?: session.posterUrl,
+            description = session.description,
+            episodes = session.episodes,
+            fit = settings.defaultFit,
+            openSubtitles = if (session.imdbId != null) OpenSubtitlesStatus.IDLE else OpenSubtitlesStatus.UNAVAILABLE,
+        ),
     )
     val state: StateFlow<PlayerState> = _state.asStateFlow()
 
@@ -56,6 +73,15 @@ class PlayerViewModel(
 
     private val _cues = MutableStateFlow<List<SubtitleCue>>(emptyList())
     val cues: StateFlow<List<SubtitleCue>> = _cues.asStateFlow()
+
+    /** The caller's notices over the video, e.g. a tracker update with Undo. */
+    val notices: Flow<PlayerNotice?> get() = session.notices
+
+    fun noticeAction(notice: PlayerNotice) {
+        viewModelScope.launch { session.onNoticeAction(notice) }
+    }
+
+    fun dismissNotice(notice: PlayerNotice) = session.onNoticeDismiss(notice)
 
     val doubleTapSeconds: Int get() = settings.doubleTapSeconds
 
@@ -92,6 +118,27 @@ class PlayerViewModel(
     private var cueIndex: CueIndex? = null
     private var subtitleChoice: String? = null
     private var subtitlesOff = false
+    private var rememberedSubtitle: String? = session.rememberedSubtitle
+    private var rememberedAudio: String? = session.rememberedAudio
+    private var userPickedSubtitle = false
+    private var sourceOptions: List<SubtitleOption> = emptyList()
+    private var embeddedOptions: List<SubtitleOption> = emptyList()
+    private var openSubtitleOptions: List<SubtitleOption> = emptyList()
+    private var openSubtitlesFetchedFor: String? = null
+    private val embeddedCues = EmbeddedCueTimeline()
+    private var embeddedActive = false
+    private var audioAppliedThisLoad = false
+
+    private var syncCueA: SubtitleCue? = null
+    private var syncTapA: Long? = null
+    private var syncCueB: SubtitleCue? = null
+
+    private var sleepTimer: SleepTimer? = null
+
+    private class Prefetch(val episodeId: String, val kind: StreamKind?, val streams: List<MediaStream>, val atMs: Long)
+
+    private var prefetched: Prefetch? = null
+    private var prefetchStartedFor: String? = null
 
     private var resolveJob: Job? = null
     private var watchdogJob: Job? = null
@@ -100,6 +147,8 @@ class PlayerViewModel(
     private var subtitleJob: Job? = null
     private var toastJob: Job? = null
     private var resumePillJob: Job? = null
+    private var openSubtitlesJob: Job? = null
+    private var prefetchJob: Job? = null
     private val tickJob: Job
 
     init {
@@ -164,18 +213,132 @@ class PlayerViewModel(
     fun selectAudio(id: String?) {
         engine.selectAudio(id)
         _state.update { it.copy(selectedAudio = id) }
+        val track = _state.value.audioTracks.firstOrNull { it.id == id } ?: return
+        val key = TrackSelection.memoryKey(TrackSelection.Candidate(track.label, track.language))
+        rememberedAudio = key
+        session.onAudioChosen(key)
     }
 
     fun selectSubtitle(index: Int) {
         val options = _state.value.subtitles
         subtitlesOff = index !in options.indices
         subtitleChoice = options.getOrNull(index)?.label
+        userPickedSubtitle = true
+        if (_state.value.activeStream?.kind != StreamKind.DUB) {
+            val key = options.getOrNull(index)?.let { TrackSelection.memoryKey(candidate(it)) } ?: TrackSelection.OFF
+            rememberedSubtitle = key
+            session.onSubtitleChosen(key)
+        }
         loadSubtitle(index)
+    }
+
+    /** Keyboard "C": off, or back to the best track. */
+    fun toggleSubtitles() {
+        val state = _state.value
+        if (state.selectedSubtitle >= 0) return selectSubtitle(-1)
+        val options = state.subtitles
+        if (options.isEmpty()) return
+        val preferred = TrackSelection.preferredIndex(options.map(::candidate), settings.preferredSubtitleLanguages)
+        selectSubtitle(if (preferred >= 0) preferred else 0)
     }
 
     fun setSubtitleDelay(delayMs: Long) {
         _state.update { it.copy(subtitleDelayMs = delayMs) }
         refreshCues(engine.position().positionMs)
+    }
+
+    /** Delay and the sync's frame-rate correction back to none. */
+    fun resetSubtitleTiming() {
+        _state.update { it.copy(subtitleDelayMs = 0, subtitleSkew = 1.0) }
+        refreshCues(engine.position().positionMs)
+    }
+
+    /** Lists OpenSubtitles results for this episode next to the source's tracks. */
+    fun searchOpenSubtitles() = fetchOpenSubtitles(auto = false)
+
+    /** Starts two-tap sync on the next line of the current subtitle file. */
+    fun startSubtitleSync() {
+        val cues = cueIndex?.cues ?: return
+        val state = _state.value
+        val first = SubtitleSyncPlan.firstCue(
+            cues,
+            engine.position().positionMs,
+            state.subtitleDelayMs,
+            state.subtitleSkew,
+        ) ?: return
+        syncCueA = first
+        syncTapA = null
+        syncCueB = null
+        _state.update { it.copy(subtitleSync = SubtitleSyncStep(1, first.text)) }
+    }
+
+    /** The user heard the line the sync step shows. */
+    fun subtitleSyncTap() {
+        val step = _state.value.subtitleSync ?: return
+        val cueA = syncCueA ?: return
+        val now = engine.position().positionMs
+        if (step.step == 1) {
+            syncTapA = now
+            val second = cueIndex?.cues?.let { SubtitleSyncPlan.secondCue(it, cueA) }
+            if (second == null) return applySync(SubtitleSync.solve(cueA.startMs, now, cueA.startMs, now))
+            syncCueB = second
+            _state.update { it.copy(subtitleSync = SubtitleSyncStep(2, second.text)) }
+        } else {
+            val cueB = syncCueB ?: return
+            applySync(SubtitleSync.solve(cueA.startMs, syncTapA ?: return, cueB.startMs, now))
+        }
+    }
+
+    /** Stops after the first tap: delay only. */
+    fun finishSubtitleSync() {
+        val cueA = syncCueA
+        val tap = syncTapA
+        if (cueA != null &&
+            tap != null
+        ) {
+            applySync(SubtitleSync.solve(cueA.startMs, tap, cueA.startMs, tap))
+        } else {
+            cancelSubtitleSync()
+        }
+    }
+
+    fun cancelSubtitleSync() {
+        syncCueA = null
+        syncTapA = null
+        syncCueB = null
+        _state.update { it.copy(subtitleSync = null) }
+    }
+
+    private fun applySync(result: SubtitleSync.Result) {
+        syncCueA = null
+        syncTapA = null
+        syncCueB = null
+        _state.update { it.copy(subtitleDelayMs = result.delayMs, subtitleSkew = result.skew, subtitleSync = null) }
+        refreshCues(engine.position().positionMs)
+    }
+
+    fun setSleepMinutes(minutes: Int) = setSleep(SleepTimer.minutes(minutes, clock()))
+
+    fun setSleepEndOfEpisode() = setSleep(SleepTimer.endOfEpisode())
+
+    fun cancelSleepTimer() = setSleep(null)
+
+    private fun setSleep(timer: SleepTimer?) {
+        sleepTimer = timer
+        _state.update { it.copy(sleepTimer = timer, sleepRemainingMs = timer?.remainingMs(clock())) }
+    }
+
+    /** "Undo" on the "Skipped intro" toast: back to the segment's start, which then only offers the pill. */
+    fun undoSkip() {
+        val segment = (_state.value.toast as? PlayerToast.Skipped)?.segment ?: return
+        toastJob?.cancel()
+        _state.update { it.copy(toast = null) }
+        seekTo(segment.startMs)
+    }
+
+    /** Keyboard "S": the segment the pill offers. */
+    fun skipCurrentSegment() {
+        _state.value.skipPill?.let(::skipSegment)
     }
 
     /** Plays another stream of this episode from the current position. */
@@ -246,6 +409,7 @@ class PlayerViewModel(
 
     /** "Try again" on the dead-end card: re-resolves and goes through every stream once more. */
     fun retry() {
+        prefetched = null
         open(episode, keepPositionMs = currentPositionForSwitch().takeIf { it > 0 })
     }
 
@@ -275,6 +439,10 @@ class PlayerViewModel(
             aniSkipSegments = emptyList()
             aniSkipFetchedFor = null
             lastSavedMs = -1L
+            openSubtitlesJob?.cancel()
+            openSubtitleOptions = emptyList()
+            openSubtitlesFetchedFor = null
+            prefetchStartedFor = null
         }
         episode = target
         resolveJob?.cancel()
@@ -293,13 +461,23 @@ class PlayerViewModel(
                 skipPill = null,
                 skipSegments = if (sameEpisode) it.skipSegments else emptyList(),
                 resumePrompt = if (sameEpisode) it.resumePrompt else null,
+                openSubtitles = when {
+                    session.imdbId == null -> OpenSubtitlesStatus.UNAVAILABLE
+                    sameEpisode -> it.openSubtitles
+                    else -> OpenSubtitlesStatus.IDLE
+                },
                 positionMs = keepPositionMs ?: 0,
                 durationMs = if (sameEpisode) it.durationMs else target.durationMs,
             )
         }
+        val cached = prefetched?.takeIf {
+            it.episodeId == target.id && it.kind == kind && keepPositionMs == null &&
+                clock() - it.atMs < PREFETCH_TTL_MS
+        }
+        prefetched = null
         resolveJob = viewModelScope.launch {
             val streams = try {
-                session.resolve(target)
+                cached?.streams ?: session.resolve(target)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -350,6 +528,7 @@ class PlayerViewModel(
         val generation = ++loadGeneration
         readyThisLoad = false
         tracksSeenThisLoad = false
+        audioAppliedThisLoad = false
         loadStartMs = startMs
         tried += stream.url
         pendingResumeMs = startMs.takeIf { it > 0 }
@@ -371,7 +550,11 @@ class PlayerViewModel(
         }
         engine.setSpeed(_state.value.rate)
         val number = episode.number.let { if (it == Math.floor(it)) it.toLong().toString() else it.toString() }
-        engine.describe(session.title, listOfNotNull("E$number", episode.title).joinToString(" · "), episode.still)
+        engine.describe(
+            session.title,
+            listOfNotNull("E$number", episode.title).joinToString(" · "),
+            episode.still ?: _state.value.artworkUrl,
+        )
         engine.load(stream, startMs)
         setupSubtitles(stream)
         updateSkipSegments(stream, engine.position().durationMs)
@@ -428,6 +611,7 @@ class PlayerViewModel(
         watchdogJob?.cancel()
         resumeJob?.cancel()
         subtitleJob?.cancel()
+        cancelSubtitleSync()
     }
 
     private fun currentPositionForSwitch(): Long =
@@ -483,12 +667,41 @@ class PlayerViewModel(
             is EngineEvent.VideoSize -> _state.update {
                 it.copy(videoWidth = event.width, videoHeight = event.height, playingHeight = event.height)
             }
+            is EngineEvent.Cues -> if (embeddedActive) {
+                embeddedCues.onCues(event.atMs, event.cues)
+                refreshCues(engine.position().positionMs)
+            }
         }
     }
 
     private fun onTracks(event: EngineEvent.Tracks) {
         _state.update {
             it.copy(qualities = event.qualities, audioTracks = event.audio, selectedAudio = event.selectedAudio)
+        }
+        if (!audioAppliedThisLoad && event.audio.size > 1) {
+            audioAppliedThisLoad = true
+            val pick = TrackSelection.pickAudio(
+                event.audio.map { it.id to TrackSelection.Candidate(it.label, it.language) },
+                rememberedAudio,
+                settings.preferredAudio,
+            )
+            if (pick != null && pick != event.selectedAudio) {
+                engine.selectAudio(pick)
+                _state.update { it.copy(selectedAudio = pick) }
+            }
+        }
+        val embedded = event.text.map {
+            SubtitleOption(
+                SubtitleRef("embedded:${it.id}", it.label, it.language),
+                it.label,
+                SubtitleOrigin.EMBEDDED,
+                it.id,
+            )
+        }
+        if (embedded != embeddedOptions) {
+            embeddedOptions = embedded
+            setOptions()
+            if (!userPickedSubtitle) autoPickSubtitle()
         }
         if (!tracksSeenThisLoad && event.qualities.isNotEmpty()) {
             tracksSeenThisLoad = true
@@ -504,6 +717,12 @@ class PlayerViewModel(
         _state.update { it.copy(phase = PlayerPhase.ENDED, positionMs = duration) }
         checkWatched(duration, duration)
         saveProgress(force = true)
+        if (sleepTimer?.endOfEpisode == true) {
+            setSleep(null)
+            toast(PlayerToast.SleepStopped)
+            _state.update { it.copy(upNext = null) }
+            return
+        }
         val next = nextEpisode(skipFiller = settings.skipFiller)
         if (next == null || !settings.autoplay || upNextDismissed) {
             _state.update { it.copy(upNext = null) }
@@ -527,6 +746,13 @@ class PlayerViewModel(
         val now = engine.position()
         _position.value = now
         refreshCues(now.positionMs)
+        sleepTimer?.let {
+            if (it.expired(clock())) {
+                setSleep(null)
+                engine.pause()
+                toast(PlayerToast.SleepStopped)
+            }
+        }
         if (!readyThisLoad) return
         val position = now.positionMs
         val duration = now.durationMs
@@ -541,11 +767,13 @@ class PlayerViewModel(
             firedSkipStarts += it.startMs
             engine.seekTo(it.endMs)
             userSeeked = true
-            toast(PlayerToast.Skipped(it.type))
+            toast(PlayerToast.Skipped(it.type, it), UNDO_TOAST_MS)
         }
-        val pill = SkipLogic.pillSegment(position, segments, settings.skipToggles, firedSkipStarts, resumePending)
+        val pillSegments = segments.filter { settings.skipModes.mode(it.type) != SkipMode.OFF }
+        val pill = SkipLogic.pillSegment(position, pillSegments, settings.skipToggles, firedSkipStarts, resumePending)
 
         checkWatched(position, duration)
+        maybePrefetch(position, duration)
         val upNext = upNextPill(position, duration)
 
         val clockNow = clock()
@@ -556,6 +784,7 @@ class PlayerViewModel(
             _state.update {
                 it.copy(
                     positionMs = if (publish) position else it.positionMs,
+                    sleepRemainingMs = sleepTimer?.remainingMs(clockNow),
                     durationMs = if (duration > 0) duration else it.durationMs,
                     skipPill = pill,
                     upNext = if (it.upNext?.countdown != null) it.upNext else upNext,
@@ -582,9 +811,30 @@ class PlayerViewModel(
         viewModelScope.launch { session.onWatched(target) }
     }
 
+    private fun maybePrefetch(position: Long, duration: Long) {
+        if (!shouldPrefetch(position, duration)) return
+        val next = nextEpisode(skipFiller = settings.skipFiller) ?: return
+        if (prefetchStartedFor == next.id) return
+        prefetchStartedFor = next.id
+        val prefetchKind = kind
+        prefetchJob = viewModelScope.launch {
+            try {
+                prefetched = Prefetch(next.id, prefetchKind, session.resolve(next), clock())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.INFO, e) { "Player: prefetching ${next.id} failed" }
+            }
+        }
+    }
+
     private fun refreshCues(positionMs: Long) {
-        val index = cueIndex
-        _cues.value = index?.active(positionMs, _state.value.subtitleDelayMs).orEmpty()
+        val state = _state.value
+        _cues.value = if (embeddedActive) {
+            embeddedCues.active(positionMs, state.subtitleDelayMs)
+        } else {
+            cueIndex?.active(positionMs, state.subtitleDelayMs, state.subtitleSkew).orEmpty()
+        }
     }
 
     // endregion
@@ -627,37 +877,130 @@ class PlayerViewModel(
     // region Subtitles and skips
 
     private fun setupSubtitles(stream: MediaStream) {
-        val options = stream.subtitles.map { ref ->
+        sourceOptions = stream.subtitles.map { ref ->
             SubtitleOption(ref, ref.label.ifBlank { MediaLanguage.displayName(ref.lang) })
         }
-        val index = when {
-            options.isEmpty() || subtitlesOff -> -1
-            subtitleChoice != null -> options.indexOfFirst { it.label == subtitleChoice }
-                .takeIf { it >= 0 } ?: defaultSubtitle(options, stream)
-            else -> defaultSubtitle(options, stream)
-        }
-        _state.update { it.copy(subtitles = options) }
-        loadSubtitle(index)
+        embeddedOptions = emptyList()
+        userPickedSubtitle = false
+        val options = sourceOptions + openSubtitleOptions
+        _state.update { it.copy(subtitles = options, selectedSubtitle = -1) }
+        loadSubtitle(initialSubtitle(options, stream))
+        maybeAutoOpenSubtitles(stream)
     }
 
-    private fun defaultSubtitle(options: List<SubtitleOption>, stream: MediaStream): Int {
-        if (stream.kind == StreamKind.DUB) return -1
-        val english = options.indexOfFirst {
-            MediaLanguage.matches(it.ref.lang, "en") || it.label.contains("english", ignoreCase = true)
+    private fun candidate(option: SubtitleOption) = TrackSelection.Candidate(option.label, option.ref.lang)
+
+    /** The session's earlier pick (same label), else memory and preferred languages. */
+    private fun initialSubtitle(options: List<SubtitleOption>, stream: MediaStream): Int {
+        if (options.isEmpty() || subtitlesOff) return -1
+        subtitleChoice?.let { label ->
+            val index = options.indexOfFirst { it.label == label }
+            if (index >= 0) return index
         }
-        return if (english >= 0) english else 0
+        return TrackSelection.pickSubtitle(
+            options.map(::candidate),
+            rememberedSubtitle,
+            settings.preferredSubtitleLanguages,
+            dub = stream.kind == StreamKind.DUB,
+        ).index
+    }
+
+    /** Re-picks after embedded tracks or OpenSubtitles results arrive, unless the user chose this load. */
+    private fun autoPickSubtitle() {
+        val stream = _state.value.activeStream ?: return
+        val options = _state.value.subtitles
+        val index = initialSubtitle(options, stream)
+        if (options.getOrNull(index) != options.getOrNull(_state.value.selectedSubtitle)) loadSubtitle(index)
+    }
+
+    /** Rebuilds the list, keeping the selected track selected. */
+    private fun setOptions() {
+        val options = sourceOptions + embeddedOptions + openSubtitleOptions
+        _state.update { state ->
+            val current = state.subtitles.getOrNull(state.selectedSubtitle)
+            state.copy(subtitles = options, selectedSubtitle = current?.let { options.indexOf(it) } ?: -1)
+        }
+    }
+
+    /** No track in a preferred language: ask OpenSubtitles once per episode. */
+    private fun maybeAutoOpenSubtitles(stream: MediaStream) {
+        if (session.imdbId == null || stream.kind == StreamKind.DUB || subtitlesOff) return
+        if (rememberedSubtitle == TrackSelection.OFF || openSubtitlesFetchedFor == episode.id) return
+        val preferred = settings.preferredSubtitleLanguages
+        if (preferred.isEmpty()) return
+        if (TrackSelection.preferredIndex(sourceOptions.map(::candidate), preferred) >= 0) return
+        fetchOpenSubtitles(auto = true)
+    }
+
+    private fun fetchOpenSubtitles(auto: Boolean) {
+        val imdbId = session.imdbId ?: return
+        if (openSubtitlesFetchedFor == episode.id && _state.value.openSubtitles != OpenSubtitlesStatus.EMPTY) return
+        val target = episode
+        val number = target.number
+        val movie = session.kind == PlayerMediaKind.MOVIE
+        if (!movie && (number <= 0 || number != Math.floor(number))) {
+            _state.update { it.copy(openSubtitles = OpenSubtitlesStatus.EMPTY) }
+            return
+        }
+        openSubtitlesFetchedFor = target.id
+        _state.update { it.copy(openSubtitles = OpenSubtitlesStatus.LOADING) }
+        openSubtitlesJob?.cancel()
+        openSubtitlesJob = viewModelScope.launch {
+            val refs = try {
+                if (movie) {
+                    openSubtitles(
+                        imdbId,
+                        null,
+                        null,
+                    )
+                } else {
+                    openSubtitles(imdbId, target.season ?: 1, number.toInt())
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN, e) { "Player: OpenSubtitles failed" }
+                emptyList()
+            }
+            if (target.id != episode.id) return@launch
+            openSubtitleOptions = refs.map { SubtitleOption(it, it.label, SubtitleOrigin.OPENSUBTITLES) }
+            setOptions()
+            _state.update {
+                it.copy(openSubtitles = if (refs.isEmpty()) OpenSubtitlesStatus.EMPTY else OpenSubtitlesStatus.LOADED)
+            }
+            if (auto && !userPickedSubtitle) autoPickSubtitle()
+        }
     }
 
     private fun loadSubtitle(index: Int) {
         subtitleJob?.cancel()
+        cancelSubtitleSync()
         val option = _state.value.subtitles.getOrNull(index)
+        val wasEmbedded = embeddedActive
+        embeddedActive = option?.embeddedId != null
+        if (option?.embeddedId != null) {
+            cueIndex = null
+            embeddedCues.clear()
+            engine.selectText(option.embeddedId)
+            _state.update { it.copy(selectedSubtitle = index, subtitleLoading = false) }
+            refreshCues(engine.position().positionMs)
+            return
+        }
+        if (wasEmbedded) engine.selectText(null)
         if (option == null) {
             cueIndex = null
             _cues.value = emptyList()
             _state.update { it.copy(selectedSubtitle = -1, subtitleLoading = false) }
             return
         }
-        val headers = _state.value.activeStream?.headers.orEmpty()
+        // OpenSubtitles files are not on the stream's host, so they don't get its headers.
+        val headers = if (option.origin ==
+            SubtitleOrigin.SOURCE
+        ) {
+            _state.value.activeStream?.headers.orEmpty()
+        } else {
+            emptyMap()
+        }
         _state.update { it.copy(selectedSubtitle = index, subtitleLoading = true) }
         subtitleJob = viewModelScope.launch {
             try {
@@ -725,11 +1068,11 @@ class PlayerViewModel(
         return episodes.firstOrNull { it.id == next.id }
     }
 
-    private fun toast(toast: PlayerToast) {
+    private fun toast(toast: PlayerToast, durationMs: Long = TOAST_MS) {
         toastJob?.cancel()
         _state.update { it.copy(toast = toast) }
         toastJob = viewModelScope.launch {
-            delay(TOAST_MS)
+            delay(durationMs)
             _state.update { it.copy(toast = null) }
         }
     }
@@ -740,6 +1083,8 @@ class PlayerViewModel(
         tickJob.cancel()
         resolveJob?.cancel()
         upNextJob?.cancel()
+        openSubtitlesJob?.cancel()
+        prefetchJob?.cancel()
         cancelLoadJobs()
         engine.listener = null
     }
@@ -770,6 +1115,16 @@ class PlayerViewModel(
         const val UP_NEXT_PILL_MS = 75_000L
         const val UP_NEXT_COUNTDOWN = 5
         const val TOAST_MS = 2_500L
+        const val UNDO_TOAST_MS = 5_000L
+
+        /** Share of the episode after which the next episode's streams are fetched. */
+        const val PREFETCH_AT = 0.85
+
+        /** Stream URLs often expire; prefetched ones older than this are fetched again. */
+        const val PREFETCH_TTL_MS = 10 * 60_000L
+
+        fun shouldPrefetch(positionMs: Long, durationMs: Long): Boolean =
+            durationMs > 0 && positionMs >= durationMs * PREFETCH_AT
 
         const val NO_STREAMS = "No streams"
         const val TIMED_OUT = "Timed out"

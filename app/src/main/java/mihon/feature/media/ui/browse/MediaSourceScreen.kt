@@ -92,7 +92,7 @@ class MediaSourceScreen(private val sourceId: Long) : Screen() {
                     query = query,
                     onQueryChange = {
                         query = it
-                        if (it.isEmpty()) viewModel.search(null)
+                        viewModel.onQueryChange(it)
                     },
                     placeholder = stringResource(MR.strings.media_search_source, source?.entry?.name.orEmpty()),
                     onSearch = { viewModel.search(it) },

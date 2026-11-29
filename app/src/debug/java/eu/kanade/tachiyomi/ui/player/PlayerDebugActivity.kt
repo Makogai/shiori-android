@@ -29,6 +29,9 @@ class PlayerDebugActivity : Activity() {
                 id = "debug-$it",
                 number = it.toDouble(),
                 title = "Test episode $it",
+                still = if (it == 1) "file:///android_asset/player-debug/still.png" else null,
+                durationMs = 30_000,
+                seen = it == 1,
                 season = 1,
                 filler =
                 it == 2,
@@ -66,6 +69,9 @@ class PlayerDebugActivity : Activity() {
                 ).also { positions.putIfAbsent(episode.id, 0) }
             },
             onProgress = { episode, position, _ -> positions[episode.id] = position },
+            backdropUrl = "file:///android_asset/player-debug/art.png",
+            description = "A bundled clip for checking the player: failover from a dead server, sub and dub, a " +
+                "subtitle track, skip segments and three episodes. Tap to expand this synopsis.",
         )
         startActivity(PlayerActivity.newIntent(this, session))
         finish()

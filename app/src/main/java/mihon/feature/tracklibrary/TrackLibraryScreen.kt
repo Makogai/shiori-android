@@ -65,6 +65,8 @@ import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.data.track.Tracker
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.ui.setting.SettingsScreen
+import mihon.app.di.appGraph
+import mihon.feature.media.tracking.importer.AnimeImportContent
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.KeyboardArrowDown
 import mihon.icons.materialsymbols.rounded.KeyboardArrowUp
@@ -73,8 +75,10 @@ import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.asMangaCover
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.SegmentedPicker
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.util.collectAsState
 import tachiyomi.presentation.core.util.secondaryItemAlpha
 
 /** Settings → Tracking, the Library overflow menu and the post-login offer; [trackerId] preselects a tracker. */
@@ -91,6 +95,8 @@ class TrackLibraryScreen(private val trackerId: Long? = null) : Screen() {
         var trackedExpanded by rememberSaveable { mutableStateOf(false) }
         var confirmAll by remember { mutableStateOf(false) }
         var unlink by remember { mutableStateOf<TrackedRow?>(null) }
+        val mediaEnabled by remember { context.appGraph.mediaPreferences.enabled }.collectAsState()
+        var animeScope by rememberSaveable { mutableStateOf(false) }
 
         LaunchedEffect(Unit) {
             trackerId?.let(viewModel::selectTracker)
@@ -118,6 +124,30 @@ class TrackLibraryScreen(private val trackerId: Long? = null) : Screen() {
             },
             snackbarHost = { SnackbarHost(snackbarHostState) },
         ) { padding ->
+            val scopePicker: @Composable () -> Unit = {
+                if (mediaEnabled) {
+                    SegmentedPicker(
+                        options = listOf(
+                            stringResource(MR.strings.track_library_scope_manga),
+                            stringResource(MR.strings.track_library_scope_anime),
+                        ),
+                        selectedIndex = if (animeScope) 1 else 0,
+                        onSelect = { animeScope = it == 1 },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+            }
+            if (mediaEnabled && animeScope) {
+                AnimeImportContent(
+                    contentPadding = PaddingValues(
+                        top = padding.calculateTopPadding(),
+                        bottom = padding.calculateBottomPadding() + 24.dp,
+                    ),
+                    header = scopePicker,
+                    onOpenSettings = { navigator.push(SettingsScreen(SettingsScreen.Destination.Tracking)) },
+                )
+                return@Scaffold
+            }
             if (state.loaded && tracker == null) {
                 NoTrackers(
                     padding = padding,
@@ -132,6 +162,7 @@ class TrackLibraryScreen(private val trackerId: Long? = null) : Screen() {
                 ),
                 modifier = Modifier.fillMaxSize(),
             ) {
+                item(key = "scope") { scopePicker() }
                 item(key = "header") {
                     Header(
                         state = state,
