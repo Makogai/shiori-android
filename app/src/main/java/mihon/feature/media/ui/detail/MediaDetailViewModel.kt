@@ -38,17 +38,22 @@ import mihon.feature.media.runtime.MediaSourceHost
 import mihon.feature.media.runtime.MediaSourceInfo
 import mihon.feature.media.runtime.MediaSourceManager
 import mihon.feature.media.stremio.StremioLibrary
+import mihon.feature.media.stremio.StremioRef
 import mihon.feature.media.tracking.CatchUp
 import mihon.feature.media.tracking.MediaTrackingManager
 import mihon.feature.media.tracking.TrackRow
 import mihon.feature.media.tracking.TrackingNotice
 import mihon.feature.media.tracking.TrackingRules
 import mihon.feature.media.ui.MediaPreferences
+import mihon.feature.media.ui.library.MediaCategoryEditor
+import mihon.feature.media.ui.library.MediaLibraryEntry
 import mihon.feature.media.ui.library.MediaLibraryGrouping
 import shiori.domain.media.model.Media
+import shiori.domain.media.model.MediaCategory
 import shiori.domain.media.model.MediaEpisode
 import shiori.domain.media.model.MediaKind
 import shiori.domain.media.model.MediaSources
+import shiori.domain.media.repository.MediaCategoryRepository
 import shiori.domain.media.repository.MediaEpisodeRepository
 import shiori.domain.media.repository.MediaRepository
 import mihon.feature.media.runtime.MediaEpisode as RemoteEpisode
@@ -126,6 +131,7 @@ class MediaDetailViewModel(
     private val showInfo: MediaShowInfo,
     private val relationFinder: RelationFinder,
     private val providers: MediaProviders,
+    private val categoryRepository: MediaCategoryRepository,
 ) : ViewModel() {
 
     @AssistedFactory
@@ -160,6 +166,13 @@ class MediaDetailViewModel(
         val display: EpisodeDisplay = EpisodeDisplay(),
         val displayIsOwn: Boolean = false,
         val query: String = "",
+        /** The entry's kind as its source reports it, before it is stored. */
+        val sourceKind: MediaKind? = null,
+        /** The YouTube id of the trailer the source gave. */
+        val trailer: String? = null,
+        /** The categories sheet: every category, and the entry's. */
+        val categories: List<MediaCategory> = emptyList(),
+        val categoryIds: List<Long> = emptyList(),
     ) {
         val seasons: List<Double> get() = episodes.map { it.season }.filter { it > 0 }.distinct().sorted()
 
@@ -173,7 +186,24 @@ class MediaDetailViewModel(
                 episodes
             }
         val favorite: Boolean get() = media?.favorite == true
-        val isMovie: Boolean get() = media?.kind == MediaKind.MOVIE || detail?.item?.type?.lowercase() == "movie"
+        val kind: MediaKind get() = media?.kind ?: sourceKind ?: MediaKind.ANIME
+        val isMovie: Boolean
+            get() = kind == MediaKind.MOVIE || (kind != MediaKind.ANIME && detail?.item?.type?.lowercase() == "movie")
+
+        /** An anime film: AniList calls it a movie and the source has at most one episode. */
+        val animeMovie: Boolean
+            get() = kind == MediaKind.ANIME && info?.anilist?.format == "MOVIE" && episodes.size <= 1
+
+        /** The movie page (one Play, no episode list), for movies and anime films alike. */
+        val movieLayout: Boolean get() = isMovie || animeMovie
+
+        /** Which part of the app the page belongs to: its accent, hero and tabs. */
+        val showKind: ShowKind
+            get() = when {
+                isMovie -> ShowKind.MOVIE
+                kind == MediaKind.TV -> ShowKind.TV
+                else -> ShowKind.ANIME
+            }
 
         /** The episode the floating button plays: where the user left off, else the first unwatched. */
         val resume: EpisodeRow?
@@ -189,11 +219,12 @@ class MediaDetailViewModel(
         fun decorated(): List<EpisodeRow> {
             val aniZip = info?.episodeExtras.orEmpty()
             val videos = info?.cinemeta?.videos.orEmpty()
+            val tmdbRatings = info?.tmdbEpisodeRatings.orEmpty()
             return visibleEpisodes.map { row ->
                 val whole = row.number.toInt().takeIf { it.toDouble() == row.number }
-                val fromCatalog = whole?.let { number ->
-                    aniZip[number] ?: videos[row.season.toInt().coerceAtLeast(1) to number]
-                }
+                val code = whole?.let { row.season.toInt().coerceAtLeast(1) to it }
+                val fromTmdb = code?.let { tmdbRatings[it] }?.let { EpisodeExtra(rating = it) }
+                val fromCatalog = whole?.let { number -> aniZip[number] ?: videos[code] }?.orElse(fromTmdb) ?: fromTmdb
                 row.withExtra(sourceExtras[row.url]?.orElse(fromCatalog) ?: fromCatalog)
             }
         }
@@ -228,6 +259,12 @@ class MediaDetailViewModel(
         _state.update {
             it.copy(
                 category = preferences.preferredCategory(key).get().ifBlank { null },
+                // Known before loading, so the loading screen is already in the right identity.
+                sourceKind = if (isStremio) {
+                    if (StremioRef.parse(url)?.type == "movie") MediaKind.MOVIE else MediaKind.TV
+                } else {
+                    manager.source(sourceId)?.info?.let { MediaSync.kindOf(it, null) }
+                },
                 display = displayStore.get(key),
                 displayIsOwn = displayStore.hasOwn(key),
             )
@@ -258,6 +295,8 @@ class MediaDetailViewModel(
                         detail = detail,
                         sourceName = host.name,
                         baseUrl = host.info.baseUrl,
+                        sourceKind = MediaSync.kindOf(host.info, detail.item.type),
+                        trailer = (detail.raw["trailer"] as? JsonPrimitive)?.content,
                         dubAvailable = (detail.item.dubCount ?: 0) > 0 ||
                             (detail.raw["hasDub"] as? JsonPrimitive)?.booleanOrNull == true,
                         episodes = if (state.media == null) remoteEpisodes.map(EpisodeRow::remote) else state.episodes,
@@ -321,10 +360,18 @@ class MediaDetailViewModel(
                         malId = detail.malId ?: ids["mal"]?.toLongOrNull(),
                         title = detail.item.title.ifBlank { null },
                     )
-                } else if (isStremio) {
-                    ShowInfo(cinemeta = StremioLibrary.showMeta(providers.stremio.meta(url)))
                 } else {
-                    CinemetaClient.imdbIdOf(detail.raw, detail.item.id)?.let { showInfo.tv(it, _state.value.isMovie) }
+                    val base = if (isStremio) {
+                        ShowInfo(cinemeta = StremioLibrary.showMeta(providers.stremio.meta(url)))
+                    } else {
+                        CinemetaClient.imdbIdOf(detail.raw, detail.item.id)
+                            ?.let { showInfo.tv(it, _state.value.isMovie) }
+                            ?: ShowInfo()
+                    }
+                    val imdb = base.cinemeta?.imdbId?.takeIf { it.startsWith("tt") }
+                        ?: CinemetaClient.imdbIdOf(detail.raw, detail.item.id)
+                    val kind = if (_state.value.isMovie) MediaKind.MOVIE else MediaKind.TV
+                    showInfo.withTmdb(base, kind, detail.tmdbId, imdb)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -422,7 +469,7 @@ class MediaDetailViewModel(
 
     /** The entry's kind: anime follows AniList / MAL / Kitsu, Movies & TV Trakt and Simkl. */
     private fun kind(): MediaKind = _state.value.media?.kind
-        ?: MediaSync.kindOf(host?.info, _state.value.detail?.item?.type)
+        ?: MediaSync.kindOf(providerInfo ?: host?.info, _state.value.detail?.item?.type)
 
     private suspend fun refreshTracking() {
         val media = _state.value.media
@@ -556,6 +603,46 @@ class MediaDetailViewModel(
     fun actOnNotice(notice: TrackingNotice) = tracking.launch { act(notice) }
 
     fun dismissNotice(notice: TrackingNotice) = tracking.dismiss(notice)
+
+    /** Loads the categories for the sheet. */
+    fun loadCategories() {
+        viewModelScope.launch {
+            val media = _state.value.media ?: return@launch
+            val all = categoryRepository.getAll()
+            val own = categoryRepository.getByMediaIds(listOf(media.id))[media.id].orEmpty().map { it.id }
+            _state.update { it.copy(categories = all, categoryIds = own) }
+        }
+    }
+
+    /** The entry as the shared categories sheet expects it. */
+    fun categoryEntry(): MediaLibraryEntry? {
+        val media = _state.value.media ?: return null
+        return MediaLibraryEntry(
+            media = media,
+            total = 0,
+            seen = 0,
+            newEpisodes = 0,
+            lastWatched = 0,
+            resume = null,
+            started = false,
+            categoryIds = _state.value.categoryIds,
+        )
+    }
+
+    fun setCategories(checked: Set<Long>, unchecked: Set<Long>) {
+        val media = _state.value.media ?: return
+        viewModelScope.launch {
+            MediaCategoryEditor(categoryRepository).apply(listOf(media.id), checked, unchecked)
+            loadCategories()
+        }
+    }
+
+    fun addCategory(name: String) {
+        viewModelScope.launch {
+            MediaCategoryEditor(categoryRepository).create(name)
+            loadCategories()
+        }
+    }
 
     fun shareUrl(): String {
         if (isStremio) return StremioLibrary.webUrl(url, _state.value.detail?.raw)

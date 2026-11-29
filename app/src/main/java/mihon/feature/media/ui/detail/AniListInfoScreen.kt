@@ -38,7 +38,10 @@ import kotlinx.coroutines.launch
 import mihon.feature.media.core.AniListShowClient
 import mihon.feature.media.core.ShowRelation
 import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.CalendarMonth
 import mihon.icons.materialsymbols.rounded.Public
+import mihon.icons.materialsymbols.rounded.Schedule
+import mihon.icons.materialsymbols.roundedfilled.Brush
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 
@@ -96,60 +99,83 @@ class AniListInfoScreen(
         val shownCover = show?.cover ?: cover
         val web = show?.siteUrl ?: "https://anilist.co/anime/$anilistId"
 
-        ShowScaffold(
-            title = show?.englishTitle ?: show?.title ?: title,
-            sampleArt = shownCover,
-            backdrop = show?.banner ?: shownCover,
-            fallbackHex = show?.color,
-            onBack = navigator::pop,
-        ) { scope2 ->
-            item(key = "header") {
-                val meta = listOfNotNull(
-                    show?.seasonYear?.toString(),
-                    AniListShowClient.humanize(show?.format),
-                    AniListShowClient.humanize(show?.status),
-                    show?.studios?.firstOrNull(),
-                ).joinToString(" · ")
-                ShowHeader(title = show?.title ?: title, cover = shownCover, meta = meta, rating = info?.rating)
-            }
-            item(key = "actions") {
-                ShowActions(
-                    inLibrary = false,
-                    onLibrary = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, web.toUri())) } },
-                    primaryLabel = stringResource(MR.strings.media_open_anilist),
-                    primaryIcon = MaterialSymbols.Rounded.Public,
-                    secondary = emptyList(),
-                    onSecondary = {},
-                )
-            }
-            item(key = "notOnSources") {
-                Text(
-                    stringResource(MR.strings.media_not_on_sources),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp),
-                )
-            }
-            show?.description?.let { item(key = "description") { ShowDescription(it) } }
-            item(key = "tabsGap") { Box(Modifier.height(16.dp)) }
-            showTabs(scope2, tabs, selected) { selectedName = it.name }
-            when (selected) {
-                ShowTab.CAST -> castItems(show?.characters.orEmpty(), emptyList(), castExpanded) { castExpanded = true }
-                ShowTab.RELATIONS -> relationItems(relations, resolving) { relation ->
-                    scope.launch {
-                        resolving = relation.anilistId
-                        val match = runCatching { viewModel.find(relation) }.getOrNull()
-                        resolving = null
-                        navigator.push(
-                            if (match != null) {
-                                MediaDetailScreen(match.sourceId, match.item.url, match.item.title, match.item.cover)
-                            } else {
-                                AniListInfoScreen(relation.anilistId, relation.title, relation.cover)
-                            },
-                        )
-                    }
+        val showTabs = ShowTabs(tabs, selected) { selectedName = it.name }
+        ShowKindTheme(ShowKind.ANIME) {
+            ShowScaffold(
+                title = show?.englishTitle ?: show?.title ?: title,
+                onBack = navigator::pop,
+                menu = emptyList(),
+                tabs = showTabs,
+            ) { scope2 ->
+                item(key = "header") {
+                    val facts = listOfNotNull(
+                        listOfNotNull(show?.seasonYear?.toString(), AniListShowClient.humanize(show?.format))
+                            .joinToString(" · ").ifEmpty { null }
+                            ?.let { ShowFact(MaterialSymbols.Rounded.CalendarMonth, it) },
+                        AniListShowClient.humanize(show?.status)?.let {
+                            ShowFact(MaterialSymbols.Rounded.Schedule, it)
+                        },
+                        show?.studios?.firstOrNull()?.let { ShowFact(MaterialSymbols.RoundedFilled.Brush, it) },
+                    )
+                    ShowHero(
+                        kind = ShowKind.ANIME,
+                        title = show?.title ?: title,
+                        cover = shownCover,
+                        backdrop = show?.banner,
+                        facts = facts,
+                        rating = info?.rating,
+                        topPadding = scope2.barHeight,
+                    )
                 }
-                else -> detailItems(null, info, null)
+                item(key = "actions") {
+                    ShowActionRow(
+                        listOf(
+                            ShowAction(
+                                label = stringResource(MR.strings.media_open_anilist),
+                                icon = MaterialSymbols.Rounded.Public,
+                                onClick = {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, web.toUri())) }
+                                },
+                            ),
+                        ),
+                    )
+                }
+                item(key = "notOnSources") {
+                    Text(
+                        stringResource(MR.strings.media_not_on_sources),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp),
+                    )
+                }
+                show?.description?.let { item(key = "description") { ShowDescription(it) } }
+                show?.genres?.takeIf { it.isNotEmpty() }?.let { item(key = "genreChips") { GenreChips(it) } }
+                item(key = "tabsGap") { Box(Modifier.height(14.dp)) }
+                showTabs(scope2, showTabs)
+                when (selected) {
+                    ShowTab.CAST ->
+                        castItems(show?.characters.orEmpty(), emptyList(), castExpanded) { castExpanded = true }
+                    ShowTab.RELATIONS -> relationItems(relations, resolving) { relation ->
+                        scope.launch {
+                            resolving = relation.anilistId
+                            val match = runCatching { viewModel.find(relation) }.getOrNull()
+                            resolving = null
+                            navigator.push(
+                                if (match != null) {
+                                    MediaDetailScreen(
+                                        match.sourceId,
+                                        match.item.url,
+                                        match.item.title,
+                                        match.item.cover,
+                                    )
+                                } else {
+                                    AniListInfoScreen(relation.anilistId, relation.title, relation.cover)
+                                },
+                            )
+                        }
+                    }
+                    else -> detailItems(null, info, null)
+                }
             }
         }
     }

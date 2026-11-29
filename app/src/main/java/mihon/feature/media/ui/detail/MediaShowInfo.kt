@@ -13,6 +13,9 @@ import mihon.feature.media.core.CinemetaMeta
 import mihon.feature.media.core.EpisodeExtra
 import mihon.feature.media.core.EpisodeExtras
 import mihon.feature.media.core.MediaHttp
+import mihon.feature.media.tracking.tv.TmdbDetails
+import mihon.feature.media.tracking.tv.TvTrackers
+import shiori.domain.media.model.MediaKind
 
 /** Everything the show page knows beyond the source: AniList for anime, Cinemeta for Movies & TV. */
 data class ShowInfo(
@@ -20,6 +23,10 @@ data class ShowInfo(
     val cinemeta: CinemetaMeta? = null,
     /** ani.zip's episode extras by entry episode number. */
     val episodeExtras: Map<Int, EpisodeExtra> = emptyMap(),
+    /** Movies & TV: TMDB's tagline, certification, trailer, cast and recommendations (needs the build's token). */
+    val tmdb: TmdbDetails? = null,
+    /** TMDB episode ratings by (season, episode), for episodes Cinemeta has no rating for. */
+    val tmdbEpisodeRatings: Map<Pair<Int, Int>, Double> = emptyMap(),
 ) {
     /** The series rating out of 10 and where it came from. */
     val rating: Pair<Double, String>?
@@ -29,7 +36,7 @@ data class ShowInfo(
 /** Looks show info up once per title and app run; failures come back empty so the page simply shows less. */
 @Inject
 @SingleIn(AppScope::class)
-class MediaShowInfo(network: NetworkHelper) {
+class MediaShowInfo(network: NetworkHelper, private val tvTrackers: TvTrackers) {
 
     private val http: MediaHttp = OkHttpMediaHttp(network.client)
     private val anilist = AniListShowClient(http)
@@ -56,6 +63,32 @@ class MediaShowInfo(network: NetworkHelper) {
         synchronized(cache) { cache[key] }?.let { return it }
         val meta = cinemeta.fetch(imdbId, movie)
         return ShowInfo(cinemeta = meta).also { if (meta != null) synchronized(cache) { cache[key] = it } }
+    }
+
+    /** [info] with TMDB's extras for a movie or show, found by [tmdbId] or else by [imdbId]; unchanged on failure. */
+    suspend fun withTmdb(info: ShowInfo, kind: MediaKind, tmdbId: Long?, imdbId: String?): ShowInfo {
+        val tmdb = tvTrackers.tmdb
+        if (!tmdb.enabled || kind == MediaKind.ANIME) return info
+        val key = "t:$kind:$tmdbId:$imdbId"
+        synchronized(cache) { cache[key] }?.let {
+            return info.copy(tmdb = it.tmdb, tmdbEpisodeRatings = it.tmdbEpisodeRatings)
+        }
+        return try {
+            val id = tmdbId ?: imdbId?.let { tmdb.findByImdb(kind, it) } ?: return info
+            val details = tmdb.details(kind, id) ?: return info
+            val ratings = if (kind == MediaKind.TV && details.seasons.isNotEmpty()) {
+                tmdb.episodeRatings(id, details.seasons)
+            } else {
+                emptyMap()
+            }
+            val found = ShowInfo(tmdb = details, tmdbEpisodeRatings = ratings)
+            synchronized(cache) { cache[key] = found }
+            info.copy(tmdb = details, tmdbEpisodeRatings = ratings)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            info
+        }
     }
 
     private suspend fun aniZip(anilistId: Long?, malId: Long?): Map<Int, EpisodeExtra> =

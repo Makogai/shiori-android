@@ -5,13 +5,10 @@ import kotlinx.coroutines.flow.map
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 
-/** The Simkl login (a private preference, never in backups), the anime toggle and sync bookkeeping. */
+/** The Simkl login (a private preference, never in backups), and sync bookkeeping. */
 class SimklAccount(store: PreferenceStore) {
     private val accessToken = store.getString(Preference.privateKey("simkl_access_token"), "")
     val username = store.getString(Preference.privateKey("simkl_username"), "")
-
-    /** Also track anime on Simkl, for users who don't use AniList / MAL. */
-    val trackAnime = store.getBoolean("pref_simkl_track_anime", false)
 
     private val lastActivity = store.getString(Preference.appStateKey("simkl_last_activity"), "")
     private val synced = store.getStringSet(Preference.appStateKey("simkl_synced_progress"), emptySet())

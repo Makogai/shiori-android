@@ -74,21 +74,25 @@ class MediaTrackingManager(
 
     /** The logged-in trackers, only those that follow [kind] when it is given. */
     fun loggedIn(kind: MediaKind? = null): List<AnimeTrackerApi> =
-        trackers.all().filter { it.isLoggedIn && (kind == null || kind in it.kinds) }
+        trackers.all().filter { it.isLoggedIn && (kind == null || TrackerScope.allows(it.trackerId, kind)) }
 
-    private fun follows(trackerId: Long, kind: MediaKind): Boolean = api(trackerId)?.kinds?.contains(kind) ?: false
+    private fun follows(trackerId: Long, kind: MediaKind): Boolean = TrackerScope.allows(trackerId, kind)
 
     suspend fun rows(mediaId: Long): List<TrackRow> {
         val kind = mediaRepository.getById(mediaId)?.kind ?: MediaKind.ANIME
         return tracks.getByMediaId(mediaId)
+            .filter { follows(it.trackerId, kind) }
             .sortedBy { ORDER.indexOf(it.trackerId).takeIf { i -> i >= 0 } ?: Int.MAX_VALUE }
             .map { TrackRow(it, api(it.trackerId), store.meta(it.mediaId, it.trackerId) ?: SyncMeta(), kind) }
     }
 
-    suspend fun badges(mediaIds: List<Long>): Map<Long, TrackBadge> {
-        if (mediaIds.isEmpty()) return emptyMap()
+    suspend fun badges(media: List<Media>): Map<Long, TrackBadge> {
+        if (media.isEmpty()) return emptyMap()
         val meta = store.allMeta()
-        return tracks.getByMediaIds(mediaIds).mapNotNull { (mediaId, list) ->
+        val kinds = media.associate { it.id to it.kind }
+        return tracks.getByMediaIds(media.map { it.id }).mapNotNull { (mediaId, all) ->
+            val kind = kinds[mediaId] ?: return@mapNotNull null
+            val list = all.filter { follows(it.trackerId, kind) }
             val first = list.minByOrNull { ORDER.indexOf(it.trackerId).takeIf { i -> i >= 0 } ?: Int.MAX_VALUE }
                 ?: return@mapNotNull null
             val failed = list.any { meta[TrackSyncStore.key(mediaId, it.trackerId)]?.state == SyncState.FAILED }
@@ -101,7 +105,7 @@ class MediaTrackingManager(
         if (settings.mode == TrackingUpdateMode.NEVER || settings.incognito || settings.wasPrompted(media.id)) {
             return emptyList()
         }
-        if (tracks.getByMediaId(media.id).isNotEmpty()) return emptyList()
+        if (tracks.getByMediaId(media.id).any { follows(it.trackerId, media.kind) }) return emptyList()
         return loggedIn(media.kind)
     }
 
@@ -115,6 +119,7 @@ class MediaTrackingManager(
 
     /** Binds by the entry's MAL / AniList / Kitsu id (from the source or ani.zip); without one the user searches. */
     suspend fun autoBind(media: Media, api: AnimeTrackerApi): BindResult {
+        if (!follows(api.trackerId, media.kind)) return BindResult.Failed(WrongKindException(api.name))
         if (api is ExternalIdTracker) {
             val found = try {
                 api.lookup(media.kind, externalIds(media))
@@ -151,6 +156,7 @@ class MediaTrackingManager(
     suspend fun search(api: AnimeTrackerApi, query: String): List<AnimeSearchResult> = api.search(query)
 
     suspend fun bind(media: Media, api: AnimeTrackerApi, result: AnimeSearchResult): BindResult {
+        if (!follows(api.trackerId, media.kind)) return BindResult.Failed(WrongKindException(api.name))
         return bind(media, api, result.remoteId, result.title, result.totalEpisodes, result.remoteUrl)
     }
 
@@ -319,7 +325,7 @@ class MediaTrackingManager(
         val episode = TrackingRules.trackerEpisode(media.kind, number, season, mapper(media)) ?: return
         tracks.getByMediaId(media.id).forEach { track ->
             val api = api(track.trackerId) as? ExternalIdTracker ?: return@forEach
-            if (!api.isLoggedIn || media.kind !in api.kinds) return@forEach
+            if (!api.isLoggedIn || !follows(api.trackerId, media.kind)) return@forEach
             try {
                 api.scrobble(track, action, episode, progress)
             } catch (e: CancellationException) {
@@ -544,7 +550,7 @@ class MediaTrackingManager(
      */
     suspend fun pull(media: Media, linkExisting: Boolean): CatchUp? {
         if (linkExisting) linkExisting(media)
-        val bound = tracks.getByMediaId(media.id)
+        val bound = tracks.getByMediaId(media.id).filter { follows(it.trackerId, media.kind) }
         if (bound.isEmpty()) return null
         bound.forEach { track -> pullOne(media, track) }
         return catchUp(media)
@@ -565,7 +571,9 @@ class MediaTrackingManager(
             }
         }.map { it.trackerId }.toSet()
         favorites.forEach { media ->
-            byMedia[media.id].orEmpty().filter { it.trackerId !in unchanged }.forEach { pullOne(media, it) }
+            byMedia[media.id].orEmpty()
+                .filter { it.trackerId !in unchanged && follows(it.trackerId, media.kind) }
+                .forEach { pullOne(media, it) }
         }
     }
 
@@ -707,3 +715,6 @@ class MediaTrackingManager(
         )
     }
 }
+
+/** A tracker was asked to follow an entry of a kind it doesn't track (see [TrackerScope]). */
+class WrongKindException(trackerName: String) : IllegalArgumentException("$trackerName doesn't track this kind")

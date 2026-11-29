@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,6 +39,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -53,6 +55,7 @@ import mihon.icons.materialsymbols.rounded.Download
 import mihon.icons.materialsymbols.rounded.RemoveDone
 import mihon.icons.materialsymbols.rounded.Tune
 import mihon.icons.materialsymbols.roundedfilled.CheckCircle
+import mihon.icons.materialsymbols.roundedfilled.Star
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.theme.IosColors
@@ -65,14 +68,13 @@ import kotlin.math.roundToInt
 /**
  * An episode: still (dimmed with a check once watched, progress along its foot), number and title, then a quiet line
  * of filler tag, length or time left, air date and rating, and the download button on the side. Swiping it sideways
- * toggles watched; a long press offers the rest. [background] is the page colour the row slides over.
+ * toggles watched; a long press offers the rest.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun EpisodeRowItem(
     row: EpisodeRow,
     fallbackStill: String?,
-    background: Color,
     onClick: () -> Unit,
     onPicker: () -> Unit,
     onWatched: (Boolean) -> Unit,
@@ -113,7 +115,7 @@ fun EpisodeRowItem(
         Row(
             modifier = Modifier
                 .offset { IntOffset(offset.value.roundToInt(), 0) }
-                .background(background)
+                .background(MaterialTheme.colorScheme.background)
                 .pointerInput(row.seen) {
                     detectHorizontalDragGestures(
                         onDragEnd = {
@@ -177,8 +179,9 @@ fun EpisodeRowItem(
                     overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.run { if (row.seen) onSurfaceVariant else onSurface },
                 )
-                val meta = episodeMeta(row, showAirDate, showRating)
-                if (meta.isNotEmpty() || row.filler) {
+                val meta = episodeMeta(row, showAirDate)
+                val rating = row.rating?.takeIf { showRating }
+                if (meta.isNotEmpty() || row.filler || rating != null) {
                     Row(
                         modifier = Modifier.padding(top = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -195,6 +198,7 @@ fun EpisodeRowItem(
                                     .padding(horizontal = 6.dp, vertical = 1.dp),
                             )
                         }
+                        if (rating != null) EpisodeRating(rating, Modifier.padding(end = 8.dp))
                         Text(
                             meta,
                             style = MaterialTheme.typography.bodySmall,
@@ -254,17 +258,30 @@ fun EpisodeRowItem(
     }
 }
 
-/** "24 min · 6 Oct 2023 · ★ 8.4": time left while started, else the length; date and rating when switched on. */
+/** The episode's score: a yellow star and one decimal, only when a source knows it. */
 @Composable
-private fun episodeMeta(row: EpisodeRow, showAirDate: Boolean, showRating: Boolean): String {
+private fun EpisodeRating(rating: Double, modifier: Modifier = Modifier) {
+    val label = formatRating(rating)
+    Row(
+        modifier = modifier.semantics(mergeDescendants = true) { contentDescription = "\u2605 $label" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(MaterialSymbols.RoundedFilled.Star, null, tint = IosColors.Yellow, modifier = Modifier.size(13.dp))
+        Spacer(Modifier.width(3.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** "24 min · 6 Oct 2023": time left while started, else the length; the air date when switched on. */
+@Composable
+private fun episodeMeta(row: EpisodeRow, showAirDate: Boolean): String {
     val time = remainingText(row.positionMs, row.durationMs)?.takeIf { !row.seen }
         ?.let { stringResource(MR.strings.media_time_left, it) }
         ?: row.durationMs.takeIf {
             it > 0
         }?.let { stringResource(MR.strings.media_minutes, (it / 60_000).toInt().coerceAtLeast(1)) }
     val date = row.airDateMs?.takeIf { showAirDate }?.let { airDate(it) }
-    val rating = row.rating?.takeIf { showRating }?.let { "\u2605 " + formatRating(it) }
-    return listOfNotNull(time, date, rating).joinToString(" · ")
+    return listOfNotNull(time, date).joinToString(" · ")
 }
 
 fun airDate(epochMs: Long): String = Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).toLocalDate()

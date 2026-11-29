@@ -73,9 +73,11 @@ import eu.kanade.tachiyomi.data.track.anime.AnimeTrackerApi
 import eu.kanade.tachiyomi.ui.setting.SettingsScreen
 import eu.kanade.tachiyomi.ui.webview.WebViewScreen
 import kotlinx.coroutines.launch
+import mihon.app.di.appGraph
 import mihon.feature.media.core.MediaStream
 import mihon.feature.media.runtime.ChallengeRequired
 import mihon.feature.media.tracking.TrackRow
+import mihon.feature.media.tracking.TrackerScope
 import mihon.feature.media.tracking.TrackingNotice
 import mihon.feature.media.tracking.TrackingTexts
 import mihon.feature.media.tracking.ui.TrackPromptDialog
@@ -84,6 +86,8 @@ import mihon.feature.media.tracking.ui.TrackingChips
 import mihon.feature.media.tracking.ui.TrackingSheet
 import mihon.feature.media.ui.MediaChips
 import mihon.feature.media.ui.MediaErrorState
+import mihon.feature.media.ui.library.MediaCategoriesScreen
+import mihon.feature.media.ui.library.MediaCategorySheet
 import mihon.feature.media.ui.library.episodeLabel
 import mihon.feature.media.ui.library.formatNumber
 import mihon.feature.media.ui.mediaErrorMessage
@@ -92,6 +96,7 @@ import mihon.icons.materialsymbols.rounded.BookmarkAdd
 import mihon.icons.materialsymbols.rounded.Share
 import mihon.icons.materialsymbols.roundedfilled.Bookmark
 import mihon.icons.materialsymbols.roundedfilled.PlayArrow
+import shiori.domain.media.model.MediaSources
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.SegmentedPicker
@@ -121,6 +126,7 @@ class MediaDetailScreen(
         var pickerFor by remember { mutableStateOf<EpisodeRow?>(null) }
         var pendingChallenge by rememberSaveable { mutableStateOf<String?>(null) }
         var trackingSheet by remember { mutableStateOf(false) }
+        var categorySheet by remember { mutableStateOf(false) }
         var displaySheet by remember { mutableStateOf(false) }
         var searchOpen by rememberSaveable { mutableStateOf(false) }
         var resolving by remember { mutableStateOf<Long?>(null) }
@@ -203,171 +209,239 @@ class MediaDetailScreen(
         }
 
         val downloadsSoon = stringResource(MR.strings.media_downloads_soon)
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            when {
-                state.detail == null && state.loading && state.media == null -> LoadingScreen()
-                state.detail == null && state.error != null && state.media == null -> Box(
-                    Modifier.padding(top = 56.dp),
-                ) {
-                    MediaErrorState(state.error!!, viewModel.host, viewModel::load)
-                }
-                else -> ShowPage(
-                    state = state,
-                    fallbackTitle = title,
-                    fallbackCover = cover,
-                    onBack = navigator::pop,
-                    onToggleFavorite = viewModel::toggleFavorite,
-                    onShare = {
-                        val intent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, viewModel.shareUrl())
-                        }
-                        context.startActivity(Intent.createChooser(intent, null))
-                    },
-                    onOpenWeb = {
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, viewModel.shareUrl().toUri())) }
-                    },
-                    onRefresh = viewModel::load,
-                    onMarkAll = viewModel::markAllWatched,
-                    onOpenTracking = { trackingSheet = true },
-                    onTrack = viewModel::track,
-                    onOpenRelation = { relation ->
-                        scope.launch {
-                            resolving = relation.anilistId
-                            val match = runCatching { viewModel.findRelation(relation) }.getOrNull()
-                            resolving = null
-                            navigator.push(
-                                if (match != null) {
-                                    MediaDetailScreen(
-                                        match.sourceId,
-                                        match.item.url,
-                                        match.item.title,
-                                        match.item.cover,
-                                    )
-                                } else {
-                                    AniListInfoScreen(relation.anilistId, relation.title, relation.cover)
-                                },
-                            )
-                        }
-                    },
-                    resolving = resolving,
-                    episodeActions = EpisodesTabActions(
-                        onSeason = viewModel::selectSeason,
-                        onDub = { viewModel.setCategory(if (it) "dub" else "sub") },
-                        onQuery = viewModel::setQuery,
-                        onToggleSearch = {
-                            searchOpen = !searchOpen
-                            if (!searchOpen) viewModel.setQuery("")
-                        },
-                        onOptions = { displaySheet = true },
-                        onPlay = { play(it, null) },
-                        onPicker = { pickerFor = it },
-                        onWatched = viewModel::setWatched,
-                        onPrevious = viewModel::markPreviousWatched,
-                        onDownload = { scope.launch { snackbar.showSnackbar(downloadsSoon) } },
-                    ),
-                    searchOpen = searchOpen,
-                    selectedTab = selectedTab,
-                    onSelectTab = { selectedTab = it.name },
-                )
-            }
-            if (state.detail == null) {
-                AppBar(title = null, backgroundColor = Color.Transparent, navigateUp = navigator::pop)
-            }
-            val resume = state.resume
-            // Only over the episodes (or a movie's page), so it never covers cast or details.
-            if (resume != null && state.detail != null && (state.isMovie || selectedTab == ShowTab.EPISODES.name)) {
-                PlayCapsule(
-                    label = when {
-                        state.isMovie -> stringResource(MR.strings.media_play)
-                        state.started -> stringResource(
-                            MR.strings.media_resume,
-                            episodeLabel(resume.season, resume.number),
-                        )
-                        else -> stringResource(
-                            MR.strings.media_play_episode,
-                            episodeLabel(resume.season, resume.number),
-                        )
-                    },
-                    onClick = { play(resume, null) },
-                    onLongClick = { pickerFor = resume },
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
-            }
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 80.dp))
+        val pageTitle = state.detail?.item?.title?.ifBlank { null } ?: state.media?.title ?: title.orEmpty()
+        val openUrl: (String) -> Unit = { link ->
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, link.toUri())) }
         }
-
-        if (displaySheet) {
-            EpisodeDisplaySheet(
-                display = state.display,
-                isOwn = state.displayIsOwn,
-                onChange = viewModel::setDisplay,
-                onUseForAll = viewModel::useDisplayAsDefault,
-                onDismissRequest = { displaySheet = false },
-            )
+        val openCategories = {
+            viewModel.loadCategories()
+            categorySheet = true
         }
-        if (trackingSheet && state.tracks.isNotEmpty()) {
-            TrackingSheet(
-                rows = state.tracks,
-                personalScore = state.personalScore,
-                onStatus = viewModel::setTrackStatus,
-                onProgress = viewModel::setTrackProgress,
-                onScore = viewModel::setPersonalScore,
-                onRetry = viewModel::retryTrack,
-                onLogIn = {
-                    trackingSheet = false
-                    openTrackingSettings()
-                },
-                onOpen = { row: TrackRow ->
-                    row.track.remoteUrl.takeIf { it.isNotBlank() }?.let {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, it.toUri()))
+        ShowKindTheme(state.showKind) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                when {
+                    state.detail == null && state.loading && state.media == null -> LoadingScreen()
+                    state.detail == null && state.error != null && state.media == null -> Box(
+                        Modifier.padding(top = 56.dp),
+                    ) {
+                        MediaErrorState(state.error!!, viewModel.host, viewModel::load)
                     }
-                },
-                onRemove = viewModel::removeTrack,
-                onAdd = if (state.unlinked.isNotEmpty()) viewModel::track else null,
-                onDismissRequest = { trackingSheet = false },
+                    else -> ShowPage(
+                        state = state,
+                        fallbackTitle = title,
+                        fallbackCover = cover,
+                        actions = ShowPageActions(
+                            onBack = navigator::pop,
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onEditCategories = openCategories,
+                            onShare = {
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, viewModel.shareUrl())
+                                }
+                                context.startActivity(Intent.createChooser(intent, null))
+                            },
+                            onWebView = { navigator.push(WebViewScreen(viewModel.shareUrl(), pageTitle)) },
+                            onOpenBrowser = { openUrl(viewModel.shareUrl()) },
+                            onTrailer = { openUrl("https://www.youtube.com/watch?v=$it") },
+                            onRefresh = viewModel::load,
+                            onMarkAll = viewModel::markAllWatched,
+                            onOpenTracking = { trackingSheet = true },
+                            onOpenRelation = { relation ->
+                                scope.launch {
+                                    resolving = relation.anilistId
+                                    val match = runCatching { viewModel.findRelation(relation) }.getOrNull()
+                                    resolving = null
+                                    navigator.push(
+                                        if (match != null) {
+                                            MediaDetailScreen(
+                                                match.sourceId,
+                                                match.item.url,
+                                                match.item.title,
+                                                match.item.cover,
+                                            )
+                                        } else {
+                                            AniListInfoScreen(relation.anilistId, relation.title, relation.cover)
+                                        },
+                                    )
+                                }
+                            },
+                            onOpenRec = { rec ->
+                                scope.launch {
+                                    val resolved = context.appGraph.tvRecommendations.withImdb(rec)
+                                    val url = resolved.stremioUrl ?: return@launch
+                                    navigator.push(
+                                        MediaDetailScreen(MediaSources.STREMIO_ID, url, rec.title, rec.poster),
+                                    )
+                                }
+                            },
+                            onPlay = { play(it, null) },
+                            onPicker = { pickerFor = it },
+                        ),
+                        resolving = resolving,
+                        episodeActions = EpisodesTabActions(
+                            onSeason = viewModel::selectSeason,
+                            onDub = { viewModel.setCategory(if (it) "dub" else "sub") },
+                            onQuery = viewModel::setQuery,
+                            onToggleSearch = {
+                                searchOpen = !searchOpen
+                                if (!searchOpen) viewModel.setQuery("")
+                            },
+                            onOptions = { displaySheet = true },
+                            onPlay = { play(it, null) },
+                            onPicker = { pickerFor = it },
+                            onWatched = viewModel::setWatched,
+                            onPrevious = viewModel::markPreviousWatched,
+                            onDownload = { scope.launch { snackbar.showSnackbar(downloadsSoon) } },
+                        ),
+                        searchOpen = searchOpen,
+                        selectedTab = selectedTab,
+                        onSelectTab = { selectedTab = it.name },
+                    )
+                }
+                if (state.detail == null) {
+                    AppBar(title = null, backgroundColor = Color.Transparent, navigateUp = navigator::pop)
+                }
+                val resume = state.resume
+                // Movies have their own Play button; over episodes only, so it never covers cast or details.
+                if (resume != null && state.detail != null && !state.movieLayout &&
+                    selectedTab == ShowTab.EPISODES.name
+                ) {
+                    PlayCapsule(
+                        label = if (state.started) {
+                            stringResource(MR.strings.media_resume, episodeLabel(resume.season, resume.number))
+                        } else {
+                            stringResource(MR.strings.media_play_episode, episodeLabel(resume.season, resume.number))
+                        },
+                        onClick = { play(resume, null) },
+                        onLongClick = { pickerFor = resume },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 80.dp))
+            }
+            Sheets(
+                state = state,
+                viewModel = viewModel,
+                title = title,
+                displaySheet = displaySheet,
+                onDisplayDismiss = { displaySheet = false },
+                trackingSheet = trackingSheet,
+                onTrackingDismiss = { trackingSheet = false },
+                openTrackingSettings = openTrackingSettings,
+                categorySheet = categorySheet,
+                onCategoryDismiss = { categorySheet = false },
+                onEditCategories = { navigator.push(MediaCategoriesScreen()) },
+                openUrl = openUrl,
+                promptFor = promptFor,
+                onPromptDone = { promptFor = null },
+                pickerFor = pickerFor,
+                onPickerDone = { pickerFor = null },
+                play = play,
             )
         }
-        state.searchFor?.let { api ->
-            TrackSearchDialog(
-                trackerName = api.name,
-                initialQuery = state.detail?.item?.title ?: state.media?.title ?: title.orEmpty(),
-                search = viewModel::searchTracker,
-                onPick = viewModel::pickSearchResult,
-                onDismissRequest = viewModel::nextSearch,
-            )
-        }
-        promptFor?.let { (trackers, then) ->
-            TrackPromptDialog(
-                trackerNames = trackers.map { it.name },
-                onTrack = {
-                    promptFor = null
-                    viewModel.answerPrompt(track = true)
-                    then()
-                },
-                onNotNow = {
-                    promptFor = null
-                    viewModel.answerPrompt(track = false)
-                    then()
-                },
-            )
-        }
+    }
+}
 
-        pickerFor?.let { row ->
-            StreamPickerSheet(
-                episodeTitle = if (state.isMovie) {
-                    state.detail?.item?.title ?: state.media?.title ?: title.orEmpty()
-                } else {
-                    episodeLabel(row.season, row.number)
-                },
-                load = { viewModel.streams(row) },
-                onDismissRequest = { pickerFor = null },
-                onPick = { stream ->
-                    pickerFor = null
-                    play(row, stream)
-                },
+/** The page's sheets and dialogs, inside its identity so they share its accent. */
+@Composable
+private fun Sheets(
+    state: MediaDetailViewModel.State,
+    viewModel: MediaDetailViewModel,
+    title: String?,
+    displaySheet: Boolean,
+    onDisplayDismiss: () -> Unit,
+    trackingSheet: Boolean,
+    onTrackingDismiss: () -> Unit,
+    openTrackingSettings: () -> Unit,
+    categorySheet: Boolean,
+    onCategoryDismiss: () -> Unit,
+    onEditCategories: () -> Unit,
+    openUrl: (String) -> Unit,
+    promptFor: Pair<List<AnimeTrackerApi>, () -> Unit>?,
+    onPromptDone: () -> Unit,
+    pickerFor: EpisodeRow?,
+    onPickerDone: () -> Unit,
+    play: (EpisodeRow?, MediaStream?) -> Unit,
+) {
+    if (displaySheet) {
+        EpisodeDisplaySheet(
+            display = state.display,
+            isOwn = state.displayIsOwn,
+            onChange = viewModel::setDisplay,
+            onUseForAll = viewModel::useDisplayAsDefault,
+            onDismissRequest = onDisplayDismiss,
+        )
+    }
+    if (trackingSheet) {
+        TrackingSheet(
+            rows = state.tracks,
+            personalScore = state.personalScore,
+            trackerNames = TrackerScope.names(state.kind),
+            onStatus = viewModel::setTrackStatus,
+            onProgress = viewModel::setTrackProgress,
+            onScore = viewModel::setPersonalScore,
+            onRetry = viewModel::retryTrack,
+            onLogIn = {
+                onTrackingDismiss()
+                openTrackingSettings()
+            },
+            onOpen = { row: TrackRow -> row.track.remoteUrl.takeIf { it.isNotBlank() }?.let(openUrl) },
+            onRemove = viewModel::removeTrack,
+            onAdd = if (state.unlinked.isNotEmpty()) viewModel::track else null,
+            onDismissRequest = onTrackingDismiss,
+        )
+    }
+    if (categorySheet) {
+        viewModel.categoryEntry()?.let { entry ->
+            MediaCategorySheet(
+                entries = listOf(entry),
+                categories = state.categories,
+                onDismissRequest = onCategoryDismiss,
+                onApply = viewModel::setCategories,
+                onAddCategory = viewModel::addCategory,
+                onEditCategories = onEditCategories,
             )
         }
+    }
+    state.searchFor?.let { api ->
+        TrackSearchDialog(
+            trackerName = api.name,
+            initialQuery = state.detail?.item?.title ?: state.media?.title ?: title.orEmpty(),
+            search = viewModel::searchTracker,
+            onPick = viewModel::pickSearchResult,
+            onDismissRequest = viewModel::nextSearch,
+        )
+    }
+    promptFor?.let { (trackers, then) ->
+        TrackPromptDialog(
+            trackerNames = trackers.map { it.name },
+            onTrack = {
+                onPromptDone()
+                viewModel.answerPrompt(track = true)
+                then()
+            },
+            onNotNow = {
+                onPromptDone()
+                viewModel.answerPrompt(track = false)
+                then()
+            },
+        )
+    }
+    pickerFor?.let { row ->
+        StreamPickerSheet(
+            episodeTitle = if (state.movieLayout) {
+                state.detail?.item?.title ?: state.media?.title ?: title.orEmpty()
+            } else {
+                episodeLabel(row.season, row.number)
+            },
+            load = { viewModel.streams(row) },
+            onDismissRequest = onPickerDone,
+            onPick = { stream ->
+                onPickerDone()
+                play(row, stream)
+            },
+        )
     }
 }
 

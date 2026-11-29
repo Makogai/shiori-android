@@ -78,7 +78,6 @@ class EpisodesTabModel(
     val query: String,
     val searchOpen: Boolean,
     val fallbackStill: String?,
-    val background: Color,
 )
 
 class EpisodesTabActions(
@@ -108,10 +107,10 @@ fun LazyListScope.episodeItems(model: EpisodesTabModel, actions: EpisodesTabActi
                     Text(
                         text = stringResource(MR.strings.media_season, formatNumber(season)),
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (selected) colors.background else colors.onSurface,
+                        color = if (selected) colors.onPrimary else colors.onSurface,
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(if (selected) colors.onSurface else ShowFill)
+                            .background(if (selected) colors.primary else ShowFill)
                             .clickable(role = Role.Tab) { actions.onSeason(season) }
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                     )
@@ -193,7 +192,6 @@ fun LazyListScope.episodeItems(model: EpisodesTabModel, actions: EpisodesTabActi
             EpisodeRowItem(
                 row = row,
                 fallbackStill = model.fallbackStill,
-                background = model.background,
                 onClick = { actions.onPlay(row) },
                 onPicker = { actions.onPicker(row) },
                 onWatched = { actions.onWatched(row, it) },

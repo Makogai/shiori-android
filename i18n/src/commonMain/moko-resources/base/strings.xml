@@ -1661,6 +1661,12 @@
     <string name="whats_new_54_addons">Add any Stremio add-on by link, then reorder, switch off or configure it. Play picks the add-on, then the quality, and remembers your choice.</string>
     <string name="whats_new_54_subs_title">More subtitles</string>
     <string name="whats_new_54_subs">OpenSubtitles comes built in, and the player now asks every subtitle add-on, for anime too.</string>
+    <string name="whats_new_55_pages_title">Show pages, redone</string>
+    <string name="whats_new_55_pages">Anime and TV pages now look like manga: art up to the top, facts on their own lines, a tracking button, a ••• menu and star ratings on episodes. Each mode has its own colour.</string>
+    <string name="whats_new_55_movies_title">Movies get their own page</string>
+    <string name="whats_new_55_movies">A cinematic page with tagline, ratings, a big Play button and a More like this tab. Anime films use it too.</string>
+    <string name="whats_new_55_trackers_title">The right trackers</string>
+    <string name="whats_new_55_trackers">Anime tracks with AniList, MyAnimeList and Kitsu; movies and TV with Trakt and Simkl.</string>
     <string name="whats_new_51_tracking_title">Anime tracking</string>
     <string name="whats_new_51_tracking">AniList, MyAnimeList and Kitsu update when you finish an episode, with Undo. Status shows on posters and show pages, and Track your library imports your anime lists.</string>
     <string name="whats_new_51_player_title">A new player</string>
@@ -2264,8 +2270,6 @@
     <string name="tv_simkl_pin_message">Go to %1$s and enter this code. This page updates by itself.</string>
     <string name="tv_simkl_pin_open">Open Simkl</string>
     <string name="tv_simkl_pin_expired">The code expired. Try again.</string>
-    <string name="tv_simkl_track_anime">Also track anime on Simkl</string>
-    <string name="tv_simkl_track_anime_summary">For anime you don't track on AniList or MyAnimeList</string>
     <string name="tv_login_failed">Couldn't log in: %1$s</string>
     <string name="tv_track_episode">%1$s updated · %2$s</string>
     <string name="tv_track_ask">Update %1$s to %2$s?</string>
@@ -2405,4 +2409,15 @@
     <string name="tv_row_top_series">Top rated shows</string>
     <string name="tv_row_new_movies">New movies</string>
     <string name="tv_row_new_series">New shows</string>
+    <string name="media_kind_anime">Anime</string>
+    <string name="media_kind_tv">TV series</string>
+    <string name="media_kind_movie">Movie</string>
+    <string name="media_trailer">Trailer</string>
+    <string name="media_details_certification">Certification</string>
+    <string name="media_details_network">Network</string>
+    <string name="media_more_like_this_empty">Nothing similar found yet</string>
+    <string name="media_track_with">Tracks with %1$s</string>
+    <string name="media_track_log_in_hint">Log in to %1$s to track this title</string>
+    <string name="media_track_log_in">Open tracking settings</string>
+    <string name="media_watched_movie">Watched</string>
 </resources>

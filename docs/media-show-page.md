@@ -4,6 +4,10 @@ The layout decisions behind the Android show page (anime and Movies & TV detail)
 tools, written so the iOS app can match them. Sizes are dp on Android and pt on iOS. Zangetsu was a behaviour
 reference only.
 
+> The page frame, header, actions and tabs here are superseded by `media-detail-v2.md` (manga-style header,
+> per-kind identity, movie page, trackers by kind). The Episodes tab, Cast, Relations and library categories still
+> apply except where v2 says otherwise.
+
 Rule of the page: clean first. One primary action, quiet secondary ones, extras behind tabs, sheets and options.
 
 ## Page frame

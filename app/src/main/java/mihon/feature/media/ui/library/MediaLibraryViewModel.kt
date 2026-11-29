@@ -68,7 +68,7 @@ class MediaLibraryViewModel(
         val history = episodeRepository.getHistoryByMediaIds(ids)
         val categories = categoryRepository.getAll()
         val assigned = categoryRepository.getByMediaIds(ids)
-        val badges = tracking.badges(ids)
+        val badges = tracking.badges(favorites)
         val entries = favorites.map { media ->
             MediaLibraryGrouping.entry(
                 media = media,

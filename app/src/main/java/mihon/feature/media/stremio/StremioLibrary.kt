@@ -58,6 +58,9 @@ object StremioLibrary {
         raw = buildJsonObject {
             meta.background?.let { put("backdrop", it) }
             meta.imdbId?.let { put("imdbId", it) }
+            meta.logo?.let { put("logo", it) }
+            meta.trailers.firstOrNull()?.let { put("trailer", it) }
+            meta.runtime?.let { put("runtime", it) }
         },
     )
 

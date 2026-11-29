@@ -64,6 +64,7 @@ import tachiyomi.presentation.core.components.GroupedRow
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.theme.GroupedSection
 import tachiyomi.presentation.core.theme.card
+import tachiyomi.presentation.core.theme.readableAccent
 import java.text.DateFormat
 import java.util.Date
 
@@ -214,6 +215,7 @@ private val Statuses = listOf(
 fun TrackingSheet(
     rows: List<TrackRow>,
     personalScore: Int?,
+    trackerNames: List<String>,
     onStatus: (TrackRow, AnimeStatus) -> Unit,
     onProgress: (TrackRow, Int) -> Unit,
     onScore: (Int?) -> Unit,
@@ -230,10 +232,27 @@ fun TrackingSheet(
             Text(
                 text = stringResource(MR.strings.media_track_tracking),
                 style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp),
             )
-            GroupedSection(header = stringResource(MR.strings.media_track_score)) {
-                ScorePicker(personalScore, onScore, Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
+            Text(
+                text = stringResource(MR.strings.media_track_with, trackerNames.joinToString(" · ")),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 2.dp, bottom = 12.dp),
+            )
+            if (rows.isNotEmpty()) {
+                GroupedSection(header = stringResource(MR.strings.media_track_score)) {
+                    ScorePicker(personalScore, onScore, Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
+                }
+            } else if (onAdd == null) {
+                val names = trackerNames.joinToString(" / ")
+                GroupedSection(footer = stringResource(MR.strings.media_track_log_in_hint, names)) {
+                    GroupedRow(
+                        title = stringResource(MR.strings.media_track_log_in),
+                        titleColor = MaterialTheme.colorScheme.readableAccent(),
+                        onClick = onLogIn,
+                    )
+                }
             }
             rows.forEach { row ->
                 TrackerSection(

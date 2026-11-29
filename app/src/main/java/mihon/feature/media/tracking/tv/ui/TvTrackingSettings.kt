@@ -101,11 +101,6 @@ fun tvTrackingPreferences(): Preference.PreferenceGroup {
                     onLogOut = { trackers.simkl.logout() },
                 )
             },
-            Preference.PreferenceItem.SwitchPreference(
-                preference = trackers.simklAccount.trackAnime,
-                title = stringResource(MR.strings.tv_simkl_track_anime),
-                subtitle = stringResource(MR.strings.tv_simkl_track_anime_summary),
-            ).takeIf { simklLoggedIn },
             Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.tv_tracking_info)),
         ),
     )

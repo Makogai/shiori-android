@@ -19,7 +19,6 @@ import mihon.feature.media.discover.ui.DiscoverHeader
 import mihon.feature.media.tracking.tv.TvRec
 import mihon.feature.media.ui.MediaCarouselPoster
 import mihon.feature.media.ui.detail.MediaDetailScreen
-import shiori.domain.media.model.MediaKind
 import shiori.domain.media.model.MediaSources
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -54,17 +53,6 @@ fun TvRecRow(title: String, caption: String?, items: List<TvRec>) {
             }
         }
     }
-}
-
-/** "More like this" on a movie or show page, from TMDB (with a token) or Trakt's related titles. */
-@Composable
-fun TvMoreLikeThis(kind: MediaKind, ids: Map<String, String>) {
-    val context = LocalContext.current
-    val recommendations = remember { context.appGraph.tvRecommendations }
-    val items by produceState(emptyList<TvRec>(), kind, ids) {
-        if (ids.isNotEmpty()) value = recommendations.moreLikeThis(kind, ids)
-    }
-    TvRecRow(stringResource(MR.strings.tv_more_like_this), null, items)
 }
 
 /** Discover's "Recommended for you" from Trakt, shown only when logged in and Trakt has picks. */

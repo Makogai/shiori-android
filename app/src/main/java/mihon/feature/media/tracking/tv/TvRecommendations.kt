@@ -47,8 +47,9 @@ data class TvRec(
 class TvRecommendations(private val trackers: TvTrackers) {
 
     suspend fun moreLikeThis(kind: MediaKind, ids: Map<String, String>): List<TvRec> = listOrEmpty {
-        val tmdbId = ids["tmdb"]?.toLongOrNull()
         val tmdb = trackers.tmdb
+        val tmdbId = ids["tmdb"]?.toLongOrNull()
+            ?: ids["imdb"]?.takeIf { tmdb.enabled }?.let { attempt { tmdb.findByImdb(kind, it) } }
         if (tmdb.enabled && tmdbId != null) {
             val recs = tmdb.recommendations(kind, tmdbId)
             if (recs.isNotEmpty()) return@listOrEmpty recs

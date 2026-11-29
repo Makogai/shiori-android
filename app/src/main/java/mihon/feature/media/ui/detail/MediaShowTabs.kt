@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -42,6 +43,8 @@ import mihon.feature.media.core.ShowDate
 import mihon.feature.media.core.ShowLink
 import mihon.feature.media.core.ShowRelation
 import mihon.feature.media.runtime.MediaDetail
+import mihon.feature.media.tracking.tv.TvRec
+import mihon.feature.media.ui.MediaPosterCell
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import java.time.LocalDate
@@ -135,7 +138,7 @@ private fun roleLabel(role: String?): String? = when (role) {
     "MAIN" -> stringResource(MR.strings.media_role_main)
     "SUPPORTING" -> stringResource(MR.strings.media_role_supporting)
     "BACKGROUND" -> stringResource(MR.strings.media_role_background)
-    else -> null
+    else -> role
 }
 
 @Composable
@@ -153,6 +156,43 @@ fun ShowMoreButton(label: String, onClick: () -> Unit) {
             .clickable(role = Role.Button, onClick = onClick)
             .padding(vertical = 12.dp),
     )
+}
+
+private const val MORE_COLUMNS = 3
+
+/** "More like this" as a poster grid; [recs] is null while loading. */
+fun LazyListScope.moreLikeItems(recs: List<TvRec>?, onOpen: (TvRec) -> Unit) {
+    when {
+        recs == null -> item(key = "moreLoading") {
+            Box(Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp)
+            }
+        }
+        recs.isEmpty() -> item(key = "moreEmpty") {
+            ShowEmptyLine(stringResource(MR.strings.media_more_like_this_empty))
+        }
+        else -> {
+            val rows = recs.chunked(MORE_COLUMNS)
+            item(key = "moreTop") { Box(Modifier.height(10.dp)) }
+            items(rows.size, key = { "more$it" }) { index ->
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    rows[index].forEach { rec ->
+                        MediaPosterCell(
+                            title = rec.title,
+                            cover = rec.poster,
+                            subtitle = rec.year?.toString(),
+                            onClick = { onOpen(rec) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    repeat(MORE_COLUMNS - rows[index].size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
 }
 
 /** Related anime in story order; [resolving] shows a spinner on the one being looked up. */
@@ -211,7 +251,7 @@ private fun RelationRow(relation: ShowRelation, loading: Boolean, onClick: () ->
     }
 }
 
-/** The Details tab: a card of facts, then genres, tags, other titles and links. */
+/** The Details tab: a card of facts, then tags, other titles and links (genres sit under the description). */
 @OptIn(ExperimentalLayoutApi::class)
 fun LazyListScope.detailItems(detail: MediaDetail?, info: ShowInfo?, sourceName: String?) {
     item(key = "facts") {
@@ -245,11 +285,6 @@ fun LazyListScope.detailItems(detail: MediaDetail?, info: ShowInfo?, sourceName:
         }
     }
     val anilist = info?.anilist
-    val genres = anilist?.genres.orEmpty().ifEmpty { info?.cinemeta?.genres.orEmpty() }
-        .ifEmpty { detail?.genres.orEmpty().ifEmpty { detail?.item?.genres.orEmpty() } }
-    if (genres.isNotEmpty()) {
-        item(key = "genres") { ChipSection(stringResource(MR.strings.media_details_genres), genres) }
-    }
     val tags = anilist?.tags.orEmpty().filter { !it.spoiler && it.rank >= 50 }.take(12).map { it.name }
     if (tags.isNotEmpty()) {
         item(key = "tags") { ChipSection(stringResource(MR.strings.media_details_tags), tags) }
@@ -272,6 +307,10 @@ fun LazyListScope.detailItems(detail: MediaDetail?, info: ShowInfo?, sourceName:
         anilist?.siteUrl?.let { add(ShowLink("AniList", it)) }
         anilist?.malId?.let { add(ShowLink("MyAnimeList", "https://myanimelist.net/anime/$it")) }
         info?.cinemeta?.imdbId?.let { add(ShowLink("IMDb", "https://www.imdb.com/title/$it/")) }
+        info?.tmdb?.let { tmdb ->
+            val type = if (detail?.item?.type == "movie") "movie" else "tv"
+            add(ShowLink("TMDB", "https://www.themoviedb.org/$type/${tmdb.tmdbId}"))
+        }
         addAll(anilist?.links.orEmpty())
     }.distinctBy { it.url }
     if (links.isNotEmpty()) {
@@ -303,11 +342,15 @@ private fun detailRows(detail: MediaDetail?, info: ShowInfo?, sourceName: String
     } else if (meta != null) {
         rows += stringResource(MR.strings.media_details_released) to meta.releaseInfo
         rows += stringResource(MR.strings.media_details_runtime) to meta.runtime
+        rows += stringResource(MR.strings.media_details_certification) to info?.tmdb?.certification
+        rows += stringResource(MR.strings.media_details_network) to
+            info?.tmdb?.networks?.joinToString(", ")?.ifEmpty { null }
         rows += stringResource(MR.strings.media_details_director) to meta.directors.joinToString(", ").ifEmpty { null }
         rows +=
             stringResource(MR.strings.media_details_writers) to meta.writers.take(3).joinToString(", ").ifEmpty { null }
         rows += stringResource(MR.strings.media_details_country) to meta.country
         rows += stringResource(MR.strings.media_details_imdb) to meta.imdbRating?.let { formatRating(it) }
+        rows += "TMDB" to info?.tmdb?.rating?.let { formatRating(it) }
         rows += stringResource(MR.strings.media_details_awards) to meta.awards
     }
     if (anilist == null) {

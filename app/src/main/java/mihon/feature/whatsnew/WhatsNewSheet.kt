@@ -284,6 +284,26 @@ private val notesByVersion: List<Pair<Int, List<Highlight>>> = listOf(
             MR.strings.whats_new_54_subs,
         ),
     ),
+    55 to listOf(
+        Highlight(
+            MaterialSymbols.Rounded.SmartDisplay,
+            Color(0xFFFF2D55),
+            MR.strings.whats_new_55_pages_title,
+            MR.strings.whats_new_55_pages,
+        ),
+        Highlight(
+            MaterialSymbols.Rounded.Movie,
+            Color(0xFFFFB340),
+            MR.strings.whats_new_55_movies_title,
+            MR.strings.whats_new_55_movies,
+        ),
+        Highlight(
+            MaterialSymbols.Rounded.Verified,
+            Color(0xFF34C759),
+            MR.strings.whats_new_55_trackers_title,
+            MR.strings.whats_new_55_trackers,
+        ),
+    ),
 )
 
 /** The notes to show: every release after [sinceVersion] (so a skipped update isn't missed), else the latest. */

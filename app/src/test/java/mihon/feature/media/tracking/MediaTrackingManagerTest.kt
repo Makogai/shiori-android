@@ -5,8 +5,10 @@ import eu.kanade.tachiyomi.data.track.anime.AnimeSearchResult
 import eu.kanade.tachiyomi.data.track.anime.AnimeStatus
 import eu.kanade.tachiyomi.data.track.anime.AnimeTrackerApi
 import eu.kanade.tachiyomi.data.track.anime.AnimeTrackerAuthException
+import eu.kanade.tachiyomi.data.track.anime.AnimeTrackers
 import eu.kanade.tachiyomi.data.track.anime.SavedEntry
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -17,6 +19,7 @@ import shiori.domain.media.model.Media
 import shiori.domain.media.model.MediaEpisode
 import shiori.domain.media.model.MediaExternalId
 import shiori.domain.media.model.MediaHistory
+import shiori.domain.media.model.MediaKind
 import shiori.domain.media.model.MediaMapping
 import shiori.domain.media.model.MediaTrack
 import shiori.domain.media.repository.MediaEpisodeRepository
@@ -127,6 +130,8 @@ class MediaTrackingManagerTest {
     private val media = Media.create(7, "/frieren", "Frieren").copy(id = 42, favorite = true)
     private val anilist = FakeApi(2, "AniList")
     private val mal = FakeApi(1, "MyAnimeList")
+    private val trakt = FakeApi(AnimeTrackers.TRAKT, "Trakt")
+    private val movie = Media.create(9, "/dune", "Dune").copy(id = 43, favorite = true, kind = MediaKind.MOVIE)
     private val tracks = FakeTracks()
     private val store = MemoryStore()
     private val settings = Settings()
@@ -141,9 +146,9 @@ class MediaTrackingManagerTest {
     )
 
     private fun manager(scope: CoroutineScope) = MediaTrackingManager(
-        trackers = { listOf(anilist, mal) },
+        trackers = { listOf(anilist, mal, trakt) },
         tracks = tracks,
-        mediaRepository = FakeMedia(listOf(media)),
+        mediaRepository = FakeMedia(listOf(media, movie)),
         episodes = episodes,
         store = store,
         settings = settings,
@@ -254,7 +259,7 @@ class MediaTrackingManagerTest {
         manager.notice.value!!.kind shouldBe TrackingNotice.Kind.AUTH
         store.meta(42, 2)!!.authError shouldBe true
         store.items shouldBe emptyList()
-        manager.badges(listOf(42))[42]!!.failed shouldBe true
+        manager.badges(listOf(media))[42]!!.failed shouldBe true
     }
 
     @Test
@@ -325,5 +330,32 @@ class MediaTrackingManagerTest {
         manager.firstPlayPrompt(media).map { it.name } shouldBe listOf("AniList", "MyAnimeList")
         manager.markPrompted(42)
         manager.firstPlayPrompt(media) shouldBe emptyList()
+    }
+
+    @Test
+    fun `logged-in trackers follow the entry's kind`() = runTest {
+        val manager = manager(backgroundScope)
+        manager.loggedIn(MediaKind.ANIME).map { it.trackerId } shouldBe listOf(2L, 1L)
+        manager.loggedIn(MediaKind.MOVIE).map { it.trackerId } shouldBe listOf(AnimeTrackers.TRAKT)
+        manager.loggedIn(MediaKind.TV).map { it.trackerId } shouldBe listOf(AnimeTrackers.TRAKT)
+    }
+
+    @Test
+    fun `a movie can't be bound to AniList`() = runTest {
+        val result = manager(backgroundScope).autoBind(movie, anilist)
+        (result as MediaTrackingManager.BindResult.Failed).error.shouldBeInstanceOf<WrongKindException>()
+        tracks.rows shouldBe emptyMap()
+        anilist.saved shouldBe emptyList()
+    }
+
+    @Test
+    fun `rows and badges leave out trackers of another kind`() = runTest {
+        val manager = bound()
+        tracks.rows[43L to 2L] = tracks.rows[42L to 2L]!!.copy(id = 2, mediaId = 43)
+        tracks.rows[42L to AnimeTrackers.TRAKT] = tracks.rows[42L to 2L]!!.copy(id = 3, trackerId = AnimeTrackers.TRAKT)
+        manager.rows(42).map { it.track.trackerId } shouldBe listOf(2L)
+        manager.rows(43) shouldBe emptyList()
+        manager.badges(listOf(media, movie)).keys shouldBe setOf(42L)
+        manager.firstPlayPrompt(movie).map { it.trackerId } shouldBe listOf(AnimeTrackers.TRAKT)
     }
 }

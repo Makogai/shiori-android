@@ -39,12 +39,7 @@ class SimklApi(
     override val name: String = "Simkl"
     override val isLoggedIn: Boolean get() = account.isLoggedIn
     override val canImport: Boolean = true
-    override val kinds: Set<MediaKind>
-        get() = if (account.trackAnime.get()) {
-            setOf(MediaKind.TV, MediaKind.MOVIE, MediaKind.ANIME)
-        } else {
-            setOf(MediaKind.TV, MediaKind.MOVIE)
-        }
+    override val kinds: Set<MediaKind> = setOf(MediaKind.TV, MediaKind.MOVIE)
 
     // region Login
 
