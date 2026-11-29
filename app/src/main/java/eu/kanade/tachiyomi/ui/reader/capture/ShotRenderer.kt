@@ -2,7 +2,6 @@ package eu.kanade.tachiyomi.ui.reader.capture
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -18,8 +17,10 @@ import android.os.Build
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.annotation.ColorInt
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.drawable.toBitmap
 import androidx.core.graphics.scale
 import androidx.core.graphics.withClip
 import eu.kanade.tachiyomi.R
@@ -35,7 +36,11 @@ import kotlin.math.roundToInt
 class ShotRenderer(private val context: Context) {
 
     private val brandName = context.getString(R.string.launcher_name)
-    private val brandMark: Bitmap? by lazy { BitmapFactory.decodeResource(context.resources, R.drawable.ic_shiori) }
+
+    // A vector, so it is rasterised rather than decoded
+    private val brandMark: Bitmap? by lazy {
+        ContextCompat.getDrawable(context, R.drawable.ic_shiori)?.toBitmap(MARK_SIZE, MARK_SIZE)
+    }
 
     fun render(image: Bitmap, info: ShotInfo, cover: Bitmap?, layout: ShotLayout, @ColorInt accent: Int): Bitmap {
         val width = min(image.width, MAX_WIDTH)
@@ -266,6 +271,7 @@ class ShotRenderer(private val context: Context) {
         private const val CHIP_RADIUS = 14f
         private const val CHIP_TEXT_WIDTH = 210f
         private const val BLUR_SHRINK = 12f
+        private const val MARK_SIZE = 256
 
         private val LABEL_BACKGROUND = Color.rgb(20, 20, 20)
 

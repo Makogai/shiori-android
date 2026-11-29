@@ -1156,9 +1156,9 @@
     <string name="friends_reset_player_confirm">This leaves the Arena and forgets this player. You can register again as a new player starting at 0, but your old stats can\'t be recovered.</string>
     <string name="friends_pref_library_banner">Show Arena on Library</string>
     <string name="friends_pref_cards_button">Show Cards button on Library</string>
-    <string name="friends_pref_cards_button_summary">The 🃏 button in the Library top bar opens Shiori Cards</string>
+    <string name="friends_pref_cards_button_summary">The 🃏 button in the Library top bar opens Yorin Cards</string>
     <string name="friends_pref_library_cards">Show Cards on Library</string>
-    <string name="friends_pref_library_cards_summary">A strip of your latest Shiori Cards at the top of the Library</string>
+    <string name="friends_pref_library_cards_summary">A strip of your latest Yorin Cards at the top of the Library</string>
     <string name="friends_pref_streak_card">Show reading streak card in Recents</string>
     <string name="friends_error">Something went wrong: %s</string>
     <string name="friends_streak_current">Day streak</string>
@@ -1413,8 +1413,8 @@
     <string name="screenshot_label_chip">Glass chip</string>
     <string name="screenshot_label_none">None</string>
 
-    <!-- Shiori Cards -->
-    <string name="cards_title">Shiori Cards</string>
+    <!-- Yorin Cards -->
+    <string name="cards_title">Yorin Cards</string>
     <string name="cards_profile">Cards</string>
     <string name="cards_album">Card album</string>
     <string name="cards_card">Card</string>
@@ -1510,7 +1510,7 @@
     <string name="cards_from_friends">From friends</string>
     <string name="cards_make_title">Make a card</string>
     <string name="cards_make_hint">Open any chapter → screenshot button → Make a card</string>
-    <string name="cards_open_hub">Open Shiori Cards</string>
+    <string name="cards_open_hub">Open Yorin Cards</string>
     <string name="cards_collection">Collection</string>
     <string name="track_library_title">Track your library</string>
     <string name="track_library_summary">Link the series in your library to a tracker in bulk</string>
@@ -1633,14 +1633,14 @@
     <string name="whats_new_42_recaps">History opens your weekly and monthly recaps, with the current week marked as in progress.</string>
     <string name="whats_new_42_menus_title">Icons in menus</string>
     <string name="whats_new_42_menus">Every ⋯ menu now has icons, like the iPhone app.</string>
-    <string name="whats_new_44_cards_title">Shiori Cards, refreshed</string>
+    <string name="whats_new_44_cards_title">Yorin Cards, refreshed</string>
     <string name="whats_new_44_cards">The album, card pages, Make a card and the reveal now look like the iPhone app.</string>
     <string name="whats_new_44_version_title">Version in About</string>
     <string name="whats_new_44_version">More › About now shows the version number, like 0.21.3 (44).</string>
     <string name="whats_new_45_faster_title">Faster and smaller</string>
-    <string name="whats_new_45_faster">Shiori is now an optimised build: it starts and scrolls faster and takes less space.</string>
-    <string name="whats_new_45_plain_title">Shiori without social features</string>
-    <string name="whats_new_45_plain">Each release now also carries plain Shiori, without the Arena and Cards, for friends who only want the reader.</string>
+    <string name="whats_new_45_faster">Yorin is now an optimised build: it starts and scrolls faster and takes less space.</string>
+    <string name="whats_new_45_plain_title">Yorin without social features</string>
+    <string name="whats_new_45_plain">Each release now also carries plain Yorin, without the Arena and Cards, for friends who only want the reader.</string>
     <string name="whats_new_45_paged_title">Auto-scroll for pages</string>
     <string name="whats_new_45_paged">The play button now also turns pages on its own in the paged reader, every few seconds, set per series.</string>
     <string name="whats_new_45_cards_title">Share and save cards</string>
@@ -1655,6 +1655,19 @@
     <string name="whats_new_51_player">Redesigned to match iOS, with a fullscreen button, episode previews, subtitle styles and sync, OpenSubtitles, a sleep timer and background play.</string>
     <string name="whats_new_51_updates_title">New episodes and search</string>
     <string name="whats_new_51_updates">New episodes show in Recents › Updates with countdowns to the next ones. Search works as you type. Anime, Movies &amp; TV now has its own row in Settings.</string>
+    <string name="whats_new_52_brand_title">Shiori is now Yorin</string>
+    <string name="whats_new_52_brand">A new name and a new icon. 夜輪 joins night and ring: everything you read and watch after dark, in one calm place.</string>
+    <string name="whats_new_52_same_title">Same app, nothing to do</string>
+    <string name="whats_new_52_same">This is an update, not a new app. Everything stays where it was:</string>
+    <string name="whats_new_52_same_detail">Your library, history, settings, downloads and trackers stay as they were, and updates keep arriving the same way.</string>
+    <string name="whats_new_52_keep_library">Your library and reading history</string>
+    <string name="whats_new_52_keep_settings">Settings, categories and themes</string>
+    <string name="whats_new_52_keep_downloads">Downloads and backups</string>
+    <string name="whats_new_52_keep_trackers">Trackers and sign-ins</string>
+    <string name="whats_new_52_keep_friends">Friends, the Arena and your cards</string>
+    <string name="whats_new_52_updates">Updates keep arriving in the app, just as before.</string>
+    <string name="yorin_tagline">Your nights, in one ring.</string>
+    <string name="yorin_pronunciation" translatable="false">夜輪 · YOH-rin</string>
     <string name="whats_new_49_card_fronts_title">Cleaner card fronts</string>
     <string name="whats_new_49_card_fronts">The card number is now only on the back. New B to SR cards place the name where it suits the art best, not always at the bottom.</string>
     <string name="whats_new_49_zoom_out_title">Zoom out when making a card</string>
@@ -1729,7 +1742,7 @@
     <string name="habits_catch_up_resume">Resume</string>
     <string name="habits_catch_up_hide">Hide</string>
     <string name="habits_shortcut_continue">Continue reading</string>
-    <string name="habits_shortcut_cards">Shiori Cards</string>
+    <string name="habits_shortcut_cards">Yorin Cards</string>
     <string name="recap_title">Reading recaps</string>
     <string name="recap_entry">Weekly &amp; monthly recaps</string>
     <string name="recap_week">Week</string>
@@ -2076,7 +2089,7 @@
     <string name="media_showcase_next">Next</string>
     <string name="media_showcase_skip">Skip</string>
     <string name="media_showcase_intro_title">Anime, Movies &amp; TV</string>
-    <string name="media_showcase_intro">Shiori now plays video. Watch anime right next to your manga: same library, same look, a whole new mode.</string>
+    <string name="media_showcase_intro">Yorin now plays video. Watch anime right next to your manga: same library, same look, a whole new mode.</string>
     <string name="media_showcase_modes_title">One tap to switch</string>
     <string name="media_showcase_modes">The mode chip in Library, Recents, Browse and Search flips the whole app between Manga, Anime and Movies &amp; TV. Each keeps its own place.</string>
     <string name="media_showcase_player_title">A player made for binging</string>

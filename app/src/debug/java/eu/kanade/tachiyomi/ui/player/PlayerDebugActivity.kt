@@ -39,7 +39,7 @@ class PlayerDebugActivity : Activity() {
         }
         val session = PlaybackSession(
             mediaId = "debug",
-            title = "Shiori player test",
+            title = "Yorin player test",
             kind = PlayerMediaKind.ANIME,
             episodes = episodes,
             startEpisodeId = "debug-1",

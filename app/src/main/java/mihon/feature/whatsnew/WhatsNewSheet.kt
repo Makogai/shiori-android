@@ -11,7 +11,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -26,6 +27,7 @@ import eu.kanade.presentation.components.AdaptiveSheet
 import eu.kanade.tachiyomi.BuildConfig
 import mihon.app.di.appGraph
 import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.Bedtime
 import mihon.icons.materialsymbols.rounded.Book
 import mihon.icons.materialsymbols.rounded.CalendarMonth
 import mihon.icons.materialsymbols.rounded.Code
@@ -43,6 +45,7 @@ import mihon.icons.materialsymbols.rounded.RocketLaunch
 import mihon.icons.materialsymbols.rounded.Schedule
 import mihon.icons.materialsymbols.rounded.Share
 import mihon.icons.materialsymbols.rounded.SmartDisplay
+import mihon.icons.materialsymbols.rounded.Verified
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.GroupedDivider
@@ -226,6 +229,20 @@ private val notesByVersion: List<Pair<Int, List<Highlight>>> = listOf(
             MR.strings.whats_new_51_updates,
         ),
     ),
+    BRAND_SHOWCASE_VERSION to listOf(
+        Highlight(
+            MaterialSymbols.Rounded.Bedtime,
+            Color(0xFFFFC27A),
+            MR.strings.whats_new_52_brand_title,
+            MR.strings.whats_new_52_brand,
+        ),
+        Highlight(
+            MaterialSymbols.Rounded.Verified,
+            Color(0xFF34C759),
+            MR.strings.whats_new_52_same_title,
+            MR.strings.whats_new_52_same_detail,
+        ),
+    ),
 )
 
 /** The notes to show: every release after [sinceVersion] (so a skipped update isn't missed), else the latest. */
@@ -240,15 +257,21 @@ fun shouldShowWhatsNew(seenVersion: Int, currentVersion: Int, onboarded: Boolean
 @Composable
 fun WhatsNewSheet(sinceVersion: Int = 0, onDismissRequest: () -> Unit) {
     val versions = whatsNewVersions(sinceVersion)
-    // The media release opens with its showcase; older notes, if any, follow it.
-    var showcase by rememberSaveable { mutableStateOf(MEDIA_SHOWCASE_VERSION in versions) }
-    val listed = versions - MEDIA_SHOWCASE_VERSION
-    if (showcase) {
+    // Releases with a showcase open with it, newest first; older notes, if any, follow.
+    val showcases = listOf(BRAND_SHOWCASE_VERSION, MEDIA_SHOWCASE_VERSION).filter { it in versions }
+    val listed = versions - showcases.toSet()
+    var step by rememberSaveable { mutableIntStateOf(0) }
+    if (step < showcases.size) {
+        val more = step < showcases.lastIndex || listed.isNotEmpty()
+        val onFinish: () -> Unit = { if (more) step++ else onDismissRequest() }
+        val finishLabel = if (more) MR.strings.media_showcase_next else MR.strings.whats_new_done
         AdaptiveSheet(onDismissRequest = onDismissRequest) {
-            MediaShowcase(
-                onFinish = { if (listed.isEmpty()) onDismissRequest() else showcase = false },
-                finishLabel = if (listed.isEmpty()) MR.strings.whats_new_done else MR.strings.media_showcase_next,
-            )
+            key(step) {
+                when (showcases[step]) {
+                    BRAND_SHOWCASE_VERSION -> BrandShowcase(onFinish, finishLabel)
+                    else -> MediaShowcase(onFinish, finishLabel)
+                }
+            }
         }
         return
     }

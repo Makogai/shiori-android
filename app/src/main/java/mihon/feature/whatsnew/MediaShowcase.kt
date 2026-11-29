@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -96,7 +97,7 @@ import tachiyomi.presentation.core.util.collectAsState
 const val MEDIA_SHOWCASE_VERSION = 50
 
 private const val PAGES = 6
-private val ShowcaseHeight = 560.dp
+internal val ShowcaseHeight = 560.dp
 
 /**
  * The big "Anime, Movies & TV" release: six animated pages, with the feature's switch on the first. [onFinish] runs
@@ -105,7 +106,6 @@ private val ShowcaseHeight = 560.dp
 @Composable
 fun MediaShowcase(onFinish: () -> Unit, finishLabel: StringResource = MR.strings.whats_new_done) {
     val pager = rememberPagerState { PAGES }
-    val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     LaunchedEffect(pager.currentPage) {
         if (pager.currentPage > 0) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -121,49 +121,56 @@ fun MediaShowcase(onFinish: () -> Unit, finishLabel: StringResource = MR.strings
                 else -> ComingSoonPage(active = pager.currentPage == 5)
             }
         }
-        Row(
-            Modifier.fillMaxWidth().padding(vertical = 10.dp),
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            repeat(PAGES) { index ->
-                val color by animateColorAsState(
-                    if (index ==
-                        pager.currentPage
-                    ) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.outlineVariant
-                    },
-                    label = "dot",
-                )
-                Box(
-                    Modifier
-                        .padding(horizontal = 4.dp)
-                        .size(if (index == pager.currentPage) 9.dp else 7.dp)
-                        .clip(CircleShape)
-                        .background(color),
-                )
-            }
-        }
-        val last = pager.currentPage == PAGES - 1
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (!last) {
-                TextButton(onClick = onFinish) { Text(stringResource(MR.strings.media_showcase_skip)) }
-            }
-            Spacer(Modifier.weight(1f))
-            Button(
-                onClick = {
-                    if (last) onFinish() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
+        ShowcaseFooter(pager, onFinish, finishLabel)
+    }
+}
+
+/** The page dots and Skip / Next (or [finishLabel] on the last page) under a showcase's pager. */
+@Composable
+internal fun ShowcaseFooter(pager: PagerState, onFinish: () -> Unit, finishLabel: StringResource) {
+    val scope = rememberCoroutineScope()
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        repeat(pager.pageCount) { index ->
+            val color by animateColorAsState(
+                if (index ==
+                    pager.currentPage
+                ) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
                 },
-            ) {
-                Text(stringResource(if (last) finishLabel else MR.strings.media_showcase_next))
-            }
+                label = "dot",
+            )
+            Box(
+                Modifier
+                    .padding(horizontal = 4.dp)
+                    .size(if (index == pager.currentPage) 9.dp else 7.dp)
+                    .clip(CircleShape)
+                    .background(color),
+            )
+        }
+    }
+    val last = pager.currentPage == pager.pageCount - 1
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (!last) {
+            TextButton(onClick = onFinish) { Text(stringResource(MR.strings.media_showcase_skip)) }
+        }
+        Spacer(Modifier.weight(1f))
+        Button(
+            onClick = {
+                if (last) onFinish() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
+            },
+        ) {
+            Text(stringResource(if (last) finishLabel else MR.strings.media_showcase_next))
         }
     }
 }
 
 @Composable
-private fun PageText(title: StringResource, body: StringResource) {
+internal fun PageText(title: StringResource, body: StringResource) {
     Text(
         text = stringResource(title),
         style = MaterialTheme.typography.headlineSmall,
@@ -182,7 +189,7 @@ private fun PageText(title: StringResource, body: StringResource) {
 
 /** The stage every page draws its hero on: a rounded, softly glowing gradient. */
 @Composable
-private fun Stage(colors: List<Color>, content: @Composable BoxScope.() -> Unit) {
+internal fun Stage(colors: List<Color>, content: @Composable BoxScope.() -> Unit) {
     val transition = rememberInfiniteTransition(label = "stage")
     val shift by transition.animateFloat(
         0f,

@@ -155,7 +155,7 @@ class YearInReviewScreen : Screen() {
                 }
                 item {
                     Button(
-                        onClick = { scope.launch { shareCard(context, layer, "shiori_year_${summary.year}.png") } },
+                        onClick = { scope.launch { shareCard(context, layer, "yorin_year_${summary.year}.png") } },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(stringResource(MR.strings.action_share))
@@ -182,7 +182,7 @@ private fun YearCard(summary: YearSummary) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Column {
-            Text(text = "Shiori", style = MaterialTheme.typography.labelLarge, color = CardMuted)
+            Text(text = "Yorin", style = MaterialTheme.typography.labelLarge, color = CardMuted)
             Text(
                 text = stringResource(MR.strings.habits_year_review, summary.year),
                 style = MaterialTheme.typography.headlineMedium,

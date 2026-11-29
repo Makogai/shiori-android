@@ -62,7 +62,7 @@ android {
     defaultConfig {
         applicationId = if (shioriSocial) "app.mihon.friends" else "app.shiori"
 
-        versionCode = 51
+        versionCode = 52
         versionName = "0.21.3"
 
         buildConfigField("boolean", "TELEMETRY_INCLUDED", "${Config.includeTelemetry}")
@@ -74,7 +74,8 @@ android {
         buildConfigField("String", "FRIENDS_SUPABASE_URL", "\"${friendsProperty("friends.supabaseUrl").trimEnd('/')}\"")
         buildConfigField("String", "FRIENDS_SUPABASE_KEY", "\"${friendsProperty("friends.supabaseKey")}\"")
 
-        resValue("string", "launcher_name", if (shioriSocial) "Shiori Friends" else "Shiori")
+        // The brand is Yorin; app IDs, update repo and APK asset names above keep their Shiori names (RELEASING-SHIORI.md)
+        resValue("string", "launcher_name", if (shioriSocial) "Yorin Friends" else "Yorin")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

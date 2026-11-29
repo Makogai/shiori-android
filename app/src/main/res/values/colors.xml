@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="splash">#8B3C9E</color>
+    <!-- Yorin night (palette "dark") -->
+    <color name="splash">#0F1030</color>
 
     <color name="accent_blue">#7EBBED</color>
     <color name="icon_background">#2E3943</color>

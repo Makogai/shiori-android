@@ -228,7 +228,7 @@ class RecapDetailScreen(private val periodKey: String) : Screen() {
                 }
                 item {
                     Button(
-                        onClick = { scope.launch { shareCard(context, layer, "shiori_recap_${period.key}.png") } },
+                        onClick = { scope.launch { shareCard(context, layer, "yorin_recap_${period.key}.png") } },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     ) {
                         Text(stringResource(MR.strings.action_share))
@@ -286,7 +286,7 @@ private fun RecapCard(recap: Recap, title: String) {
     ) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(text = "Shiori", style = MaterialTheme.typography.labelLarge, color = CardMuted)
+                Text(text = "Yorin", style = MaterialTheme.typography.labelLarge, color = CardMuted)
                 if (recap.inProgress) Pill(stringResource(MR.strings.recap_in_progress))
             }
             Text(text = title, style = MaterialTheme.typography.headlineMedium, color = CardText)
