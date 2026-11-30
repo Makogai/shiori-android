@@ -7,7 +7,11 @@
     A vector can't mask, so the sweep is a stroke in the splash colour ("cover") lying over the ring and
     retracting from its start (trimPathStart), with the faint track ("ghost") drawn on top of both. The glow is
     drawn over the ring: it is the ring's own colour, so it looks the same as a glow behind it.
-    The mark is the 100-unit Crescent O (CrescentO.svelte), fitted like ic_launcher_foreground.
+    The mark is the 100-unit Crescent O (CrescentO.svelte), scaled to 0.636 and centred on its bounding box. The
+    splash shows only the middle of an icon without a background (a 160 dp view of the 288 dp drawable: about
+    ±30 units around the centre, and the safe 192 dp circle is ±36), so everything drawn stays within 28 units
+    of the centre: the star's tips at 25.6, the bloom (r 36, transparent at its edge) at 26.7 and the flare
+    (r 10, at most 100 %, transparent at its edge) at 28. Nothing non-transparent can reach a clipping edge.
 -->
 <animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt">
@@ -18,10 +22,10 @@
             android:viewportWidth="108"
             android:viewportHeight="108">
             <group
-                android:scaleX="0.8811"
-                android:scaleY="0.8811"
-                android:translateX="6.639"
-                android:translateY="13.292">
+                android:scaleX="0.636"
+                android:scaleY="0.636"
+                android:translateX="21.31"
+                android:translateY="23.09">
                 <group
                     android:name="mark"
                     android:pivotX="48.2"
@@ -53,22 +57,22 @@
                     <path
                         android:name="glowFill"
                         android:fillAlpha="0"
-                        android:pathData="M2.2,51.8a46,46 0 1,0 92,0a46,46 0 1,0 -92,0Z">
+                        android:pathData="M12.2,51.8a36,36 0 1,0 72,0a36,36 0 1,0 -72,0Z">
                         <aapt:attr name="android:fillColor">
                             <gradient
                                 android:centerX="48.2"
                                 android:centerY="51.8"
-                                android:gradientRadius="46"
+                                android:gradientRadius="36"
                                 android:type="radial">
                                 <item
                                     android:color="@color/splash_glow_none"
-                                    android:offset="0.4" />
+                                    android:offset="0.5" />
                                 <item
                                     android:color="@color/splash_glow"
-                                    android:offset="0.62" />
+                                    android:offset="0.78" />
                                 <item
                                     android:color="@color/splash_glow_edge"
-                                    android:offset="0.8" />
+                                    android:offset="0.9" />
                                 <item
                                     android:color="@color/splash_glow_none"
                                     android:offset="1" />
@@ -85,13 +89,13 @@
                     <path
                         android:name="flareFill"
                         android:fillAlpha="0"
-                        android:pathData="M59.42,24.58a16,16 0 1,0 32,0a16,16 0 1,0 -32,0Z">
+                        android:pathData="M65.42,24.58a10,10 0 1,0 20,0a10,10 0 1,0 -20,0Z">
                         <aapt:attr name="android:fillColor">
                             <gradient
                                 android:centerX="75.42"
                                 android:centerY="24.58"
                                 android:endColor="@color/splash_flare_none"
-                                android:gradientRadius="16"
+                                android:gradientRadius="10"
                                 android:startColor="@color/splash_flare"
                                 android:type="radial" />
                         </aapt:attr>
@@ -251,7 +255,7 @@
                     android:propertyName="scaleX"
                     android:startOffset="480"
                     android:valueFrom="0.4"
-                    android:valueTo="1.6"
+                    android:valueTo="1"
                     android:valueType="floatType" />
                 <objectAnimator
                     android:duration="420"
@@ -259,7 +263,7 @@
                     android:propertyName="scaleY"
                     android:startOffset="480"
                     android:valueFrom="0.4"
-                    android:valueTo="1.6"
+                    android:valueTo="1"
                     android:valueType="floatType" />
             </set>
         </aapt:attr>
