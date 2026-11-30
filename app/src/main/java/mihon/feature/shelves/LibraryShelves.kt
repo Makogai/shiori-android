@@ -44,6 +44,8 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import mihon.feature.queue.BingeQueue
+import mihon.feature.titles.TitleKind
+import mihon.feature.titles.displayTitle
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.model.Manga
@@ -201,7 +203,7 @@ fun ShelfCard(
         }
         Column(modifier = Modifier.padding(horizontal = 2.dp)) {
             Text(
-                text = manga.title,
+                text = displayTitle(manga.title, TitleKind.MANGA),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,

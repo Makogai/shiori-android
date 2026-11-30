@@ -11,8 +11,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -24,7 +26,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.browse.components.iosChipColors
+import kotlinx.coroutines.flow.filterNotNull
 import mihon.app.di.appGraph
+import mihon.feature.browse.modern.BrowseSearchHandoff
 import mihon.feature.media.ui.MediaMode
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -51,6 +55,9 @@ object SearchScopes {
 class SearchScopeState(scope: MutableState<SearchScope>, query: MutableState<String>) {
     var scope by scope
     var query by query
+
+    /** Bumped when a search arrives from elsewhere (Modern Browse), so the screen runs it. */
+    var submitted by mutableIntStateOf(0)
 }
 
 /** Set inside the Search tab while media is on; the manga search reads it for its chips. */
@@ -70,6 +77,14 @@ fun ScopedSearch(mode: MediaMode, manga: @Composable () -> Unit) {
     val scope = rememberSaveable { mutableStateOf(SearchScopes.default(mode)) }
     val query = rememberSaveable { mutableStateOf("") }
     val state = remember { SearchScopeState(scope, query) }
+    LaunchedEffect(state) {
+        BrowseSearchHandoff.pending.filterNotNull().collect { (from, text) ->
+            BrowseSearchHandoff.consume()
+            state.scope = SearchScopes.default(from)
+            state.query = text
+            state.submitted++
+        }
+    }
     CompositionLocalProvider(LocalSearchScope provides state) {
         if (state.scope == SearchScope.MANGA) manga() else MediaSearchScreen(state)
     }

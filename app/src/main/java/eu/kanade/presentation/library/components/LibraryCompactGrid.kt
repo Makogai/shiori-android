@@ -6,6 +6,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import eu.kanade.tachiyomi.ui.library.LibraryItem
+import mihon.feature.titles.TitleKind
+import mihon.feature.titles.displayTitle
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.model.MangaCover
 
@@ -38,7 +40,7 @@ internal fun LibraryCompactGrid(
             val manga = libraryItem.libraryManga.manga
             MangaCompactGridItem(
                 isSelected = manga.id in selection,
-                title = manga.title.takeIf { showTitle },
+                title = displayTitle(manga.title, TitleKind.MANGA).takeIf { showTitle },
                 coverData = MangaCover(
                     mangaId = manga.id,
                     sourceId = manga.source,

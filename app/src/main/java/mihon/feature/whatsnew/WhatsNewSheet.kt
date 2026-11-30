@@ -467,8 +467,8 @@ private fun WhatsNewList(versions: List<Int>, onDismissRequest: () -> Unit) {
                                 Color(0xFF007AFF),
                             )
                             WhatsNewSwitch.EnglishTitles -> PreferenceSwitch(
-                                library.detailsMoreLikeThisEnglish,
-                                MR.strings.pref_details_more_like_this_english,
+                                library.englishTitles,
+                                MR.strings.pref_english_titles,
                                 MaterialSymbols.Rounded.Public,
                                 Color(0xFF5856D6),
                             )

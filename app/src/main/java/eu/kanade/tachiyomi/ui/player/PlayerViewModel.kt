@@ -40,6 +40,7 @@ import mihon.feature.media.core.SubtitleSyncPlan
 import mihon.feature.media.core.TrackSelection
 import mihon.feature.media.core.VideoFileHints
 import mihon.feature.media.core.WatchProgressPolicy
+import mihon.feature.titles.TitleKind
 import tachiyomi.core.common.util.system.logcat
 import kotlin.math.abs
 
@@ -71,6 +72,7 @@ class PlayerViewModel(
     private val _state = MutableStateFlow(
         PlayerState(
             title = session.title,
+            titleKind = TitleKind.ANIME.takeIf { session.kind == PlayerMediaKind.ANIME },
             single = session.kind == PlayerMediaKind.MOVIE ||
                 (session.kind == PlayerMediaKind.ANIME && session.episodes.size <= 1),
             artworkUrl = session.backdropUrl ?: session.posterUrl,

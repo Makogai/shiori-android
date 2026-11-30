@@ -54,6 +54,9 @@ import mihon.feature.library.LibraryInsights
 import mihon.feature.library.TrackBadge
 import mihon.feature.library.matches
 import mihon.feature.ratings.PersonalRatings
+import mihon.feature.titles.TitleAliasState
+import mihon.feature.titles.TitleAliases
+import mihon.feature.titles.TitleKind
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.core.common.preference.TriState
 import tachiyomi.core.common.util.lang.SubscriberGate
@@ -106,6 +109,7 @@ class LibraryViewModel(
     private val trackerManager: TrackerManager,
     private val personalRatings: PersonalRatings,
     private val extrasPreferences: LibraryExtrasPreferences,
+    private val titleAliases: TitleAliases,
 ) : ViewModel() {
 
     private val subscriberGate = SubscriberGate()
@@ -161,12 +165,12 @@ class LibraryViewModel(
     // Shared separately so search, selection and dialog changes still reach [state] before the
     // first query result
     private val library = combine(
-        searchQuery.debounce(0.25.seconds),
+        combine(searchQuery.debounce(0.25.seconds), titleAliases.state, ::Pair),
         getCategories.subscribe(),
         getFavoritesFlow(),
         combine(tracks, getTrackingFiltersFlow(), ::Pair),
         combine(getLibraryItemPreferencesFlow(), getExtrasFlow(), ::Pair),
-    ) { searchQuery, categories, favorites, (tracksMap, trackingFilters), (itemPreferences, extras) ->
+    ) { (searchQuery, titles), categories, favorites, (tracksMap, trackingFilters), (itemPreferences, extras) ->
         val showSystemCategory = favorites.any { it.libraryManga.categories.contains(0) }
         val filteredFavorites = favorites
             .applyFilters(tracksMap, trackingFilters, itemPreferences)
@@ -176,7 +180,7 @@ class LibraryViewModel(
                     libraryItems
                 } else {
                     val queryNode = QueryNode.from(searchQuery)
-                    libraryItems.filter { queryNode.matches(it) }
+                    libraryItems.filter { queryNode.matches(it, titles) }
                 }
             }
 
@@ -190,12 +194,12 @@ class LibraryViewModel(
         )
     }
         .distinctUntilChanged()
-        .combine(personalRatings.scores.changes()) { data, scores ->
+        .combine(combine(personalRatings.scores.changes(), titleAliases.state, ::Pair)) { data, (scores, titles) ->
             Library(
                 data = data,
                 groupedFavorites = data.favorites
                     .applyGrouping(data.categories, data.showSystemCategory)
-                    .applySort(data.favoritesById, data.tracksMap, data.loggedInTrackerIds, scores),
+                    .applySort(data.favoritesById, data.tracksMap, data.loggedInTrackerIds, scores, titles),
             )
         }
         .flowOn(Dispatchers.Default)
@@ -344,10 +348,12 @@ class LibraryViewModel(
         trackMap: Map<Long, List<Track>>,
         loggedInTrackerIds: Set<Long>,
         scores: Map<String, Int>,
+        titles: TitleAliasState,
     ): Map<Category, List</* LibraryItem */ Long>> {
         // The collator already ignores case, and lowercasing on every comparison is slow on large libraries
         val sortAlphabetically: (LibraryItem, LibraryItem) -> Int = { manga1, manga2 ->
-            manga1.libraryManga.manga.title.compareToWithCollator(manga2.libraryManga.manga.title)
+            titles.display(manga1.libraryManga.manga.title, TitleKind.MANGA)
+                .compareToWithCollator(titles.display(manga2.libraryManga.manga.title, TitleKind.MANGA))
         }
 
         val defaultTrackerScoreSortValue = -1.0

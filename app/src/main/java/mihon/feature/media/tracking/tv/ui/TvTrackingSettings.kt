@@ -36,7 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.kanade.presentation.more.settings.Preference
-import eu.kanade.tachiyomi.data.track.simkl.SimklPin
+import eu.kanade.tachiyomi.data.track.simkl.SimklDeviceCode
 import eu.kanade.tachiyomi.data.track.simkl.SimklRequests
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.toast
@@ -218,18 +218,21 @@ private fun TraktCodeDialog(trackers: TvTrackers, onDismiss: () -> Unit) {
     )
 }
 
-/** Simkl's PIN login: shows the code and polls until the user enters it on simkl.com/pin. */
+/**
+ * Simkl's OAuth 2.0 device login: shows the code, opens simkl.com/pin with it prefilled and polls until the user
+ * approves it.
+ */
 @Composable
 private fun SimklPinDialog(trackers: TvTrackers, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    var pin by remember { mutableStateOf<SimklPin?>(null) }
+    var pin by remember { mutableStateOf<SimklDeviceCode?>(null) }
     var expired by remember { mutableStateOf(false) }
     var attempt by remember { mutableStateOf(0) }
     LaunchedEffect(attempt) {
         expired = false
         pin = null
         val current = try {
-            trackers.simkl.requestPin()
+            trackers.simkl.requestDeviceCode()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -239,17 +242,30 @@ private fun SimklPinDialog(trackers: TvTrackers, onDismiss: () -> Unit) {
         }
         pin = current
         val deadline = System.currentTimeMillis() + current.expiresIn * 1000L
+        var interval = current.interval.coerceAtLeast(5)
         while (System.currentTimeMillis() < deadline) {
-            delay(current.interval.coerceAtLeast(5) * 1000L)
-            val result = runCatching { trackers.simkl.pollPin(current.userCode) }.getOrNull() ?: continue
+            delay(interval * 1000L)
+            val result = try {
+                trackers.simkl.pollDeviceCode(current.deviceCode)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                continue
+            }
             when (result) {
-                is SimklRequests.PinResult.Token -> {
+                is SimklRequests.PollResult.Token -> {
                     context.toast(MR.strings.login_success)
                     onDismiss()
                     return@LaunchedEffect
                 }
-                SimklRequests.PinResult.Expired -> break
-                SimklRequests.PinResult.Pending -> Unit
+                SimklRequests.PollResult.Denied -> {
+                    context.toast(MR.strings.tv_simkl_pin_denied)
+                    onDismiss()
+                    return@LaunchedEffect
+                }
+                SimklRequests.PollResult.Expired -> break
+                SimklRequests.PollResult.SlowDown -> interval += 5
+                SimklRequests.PollResult.Pending -> Unit
             }
         }
         expired = true
@@ -267,7 +283,7 @@ private fun SimklPinDialog(trackers: TvTrackers, onDismiss: () -> Unit) {
                     expired -> Text(stringResource(MR.strings.tv_simkl_pin_expired))
                     current == null -> CircularProgressIndicator(Modifier.size(28.dp))
                     else -> {
-                        Text(stringResource(MR.strings.tv_simkl_pin_message, current.verificationUrl))
+                        Text(stringResource(MR.strings.tv_simkl_pin_message))
                         SelectionContainer {
                             Text(
                                 current.userCode,

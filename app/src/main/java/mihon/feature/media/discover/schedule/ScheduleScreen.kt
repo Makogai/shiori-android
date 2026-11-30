@@ -57,6 +57,7 @@ import mihon.feature.media.discover.AiringEntry
 import mihon.feature.media.discover.Loadable
 import mihon.feature.media.discover.ui.rememberCatalogActions
 import mihon.feature.media.ui.mediaErrorMessage
+import mihon.feature.titles.aniListTitle
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.CalendarMonth
 import mihon.icons.materialsymbols.rounded.Notifications
@@ -296,7 +297,7 @@ private fun ScheduleRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                entry.media.title,
+                aniListTitle(entry.media.title, entry.media.english),
                 style = MaterialTheme.typography.bodyLarge,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

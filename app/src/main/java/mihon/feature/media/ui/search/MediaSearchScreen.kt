@@ -233,7 +233,7 @@ fun MediaSearchScreen(scope: SearchScopeState) {
     }
     val mangaState = manga?.state?.collectAsStateWithLifecycle()?.value
     val query = scope.query
-    LaunchedEffect(scope.scope) {
+    LaunchedEffect(scope.scope, scope.submitted) {
         // Coming from another scope with a query: search it here too.
         if (query.isNotBlank()) {
             viewModel.setQuery(query)

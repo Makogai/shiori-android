@@ -1,6 +1,7 @@
 package mihon.feature.media.ui.library
 
 import io.kotest.matchers.shouldBe
+import mihon.feature.media.ui.MediaLibrarySort
 import mihon.feature.media.ui.MediaMode
 import mihon.feature.media.ui.TvFilter
 import org.junit.jupiter.api.Test
@@ -143,5 +144,17 @@ class MediaLibraryGroupingTest {
         remainingText(12 * 60_000, 24 * 60_000) shouldBe "12m"
         remainingText(5 * 60_000, 90 * 60_000) shouldBe "1h 25m"
         remainingText(0, 24 * 60_000) shouldBe null
+    }
+
+    @Test
+    fun `title sort follows the shown title`() {
+        val entries = listOf(
+            MediaLibraryGrouping.entry(media(1, "Shingeki no Kyojin"), emptyList(), emptyList(), emptyList()),
+            MediaLibraryGrouping.entry(media(2, "Boku no Hero Academia"), emptyList(), emptyList(), emptyList()),
+        )
+        val english = mapOf("Shingeki no Kyojin" to "Attack on Titan", "Boku no Hero Academia" to "My Hero Academia")
+        MediaLibraryGrouping.sorted(entries, MediaLibrarySort.TITLE, false).map { it.media.id } shouldBe listOf(2L, 1L)
+        MediaLibraryGrouping.sorted(entries, MediaLibrarySort.TITLE, false) { english.getValue(it.title) }
+            .map { it.media.id } shouldBe listOf(1L, 2L)
     }
 }

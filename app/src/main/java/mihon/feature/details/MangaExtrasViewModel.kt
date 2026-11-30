@@ -75,7 +75,7 @@ class MangaExtrasViewModel(
 
     val showPersonalBox = libraryPreferences.detailsPersonalBox
     val showMoreLikeThis = libraryPreferences.detailsMoreLikeThis
-    val showEnglishTitles = libraryPreferences.detailsMoreLikeThisEnglish
+    val showEnglishTitles = libraryPreferences.englishTitles
     val moreLikeThisExpanded = libraryPreferences.detailsMoreLikeThisExpanded
 
     private val mangaFlow = getManga.subscribe(mangaId)

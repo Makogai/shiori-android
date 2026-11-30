@@ -29,8 +29,17 @@ import shiori.domain.media.model.MediaKind
 import java.time.Instant
 import java.time.OffsetDateTime
 
-/** `/oauth/pin`: the code to show and where to enter it. */
-data class SimklPin(val userCode: String, val verificationUrl: String, val expiresIn: Int, val interval: Int)
+/**
+ * `POST /oauth2/device`: the code to show, the page that takes it (with the code prefilled when Simkl sends
+ * `verification_uri_complete`), the device code to poll with, and how long and how often.
+ */
+data class SimklDeviceCode(
+    val deviceCode: String,
+    val userCode: String,
+    val verificationUrl: String,
+    val expiresIn: Int,
+    val interval: Int,
+)
 
 /** `/sync/watched` for one item: its Simkl id, list, and aired / watched episodes ([TvEpisodeCode] for TV). */
 data class SimklWatched(
@@ -52,33 +61,66 @@ object SimklRequests {
 
     private val jsonType = "application/json".toMediaType()
 
-    fun pin(): Request = get("$API/oauth/pin")
+    const val DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 
-    fun parsePin(body: String): SimklPin {
+    /** `POST /oauth2/device` (OAuth 2.0 device flow, RFC 8628). */
+    fun deviceCode(clientId: String): Request = post(
+        "$API/oauth2/device",
+        buildJsonObject { put("client_id", clientId) },
+    )
+
+    fun parseDeviceCode(body: String): SimklDeviceCode {
         val root = obj(body)
-        return SimklPin(
-            userCode = root.text("user_code") ?: error("Simkl: no PIN"),
-            verificationUrl = root.text("verification_url") ?: root.text("verification_uri") ?: "https://simkl.com/pin",
+        val device = root.text("device_code")
+        val code = root.text("user_code")
+        if (device == null || code == null) {
+            error(root.text("message") ?: root.text("error_description") ?: "Simkl didn't return a code")
+        }
+        return SimklDeviceCode(
+            deviceCode = device,
+            userCode = code,
+            verificationUrl = listOf("verification_uri_complete", "verification_uri", "verification_url")
+                .firstNotNullOfOrNull { root.text(it)?.takeIf(String::isNotEmpty) } ?: "https://simkl.com/pin",
             expiresIn = root.int("expires_in") ?: 900,
             interval = root.int("interval") ?: 5,
         )
     }
 
-    fun pollPin(userCode: String): Request = get("$API/oauth/pin/$userCode")
+    /** `POST /oauth2/token` with the device code. */
+    fun pollToken(clientId: String, deviceCode: String): Request = post(
+        "$API/oauth2/token",
+        buildJsonObject {
+            put("client_id", clientId)
+            put("grant_type", DEVICE_GRANT)
+            put("device_code", deviceCode)
+        },
+    )
 
-    sealed interface PinResult {
-        data class Token(val accessToken: String) : PinResult
-        data object Pending : PinResult
+    sealed interface PollResult {
+        data class Token(val accessToken: String) : PollResult
+        data object Pending : PollResult
 
-        /** The code is gone (expired, or answered with a fresh one): start again. */
-        data object Expired : PinResult
+        /** Polling too fast: wait 5 seconds longer from now on. */
+        data object SlowDown : PollResult
+
+        /** The code expired: start again. */
+        data object Expired : PollResult
+
+        /** The user declined. */
+        data object Denied : PollResult
     }
 
-    fun parsePoll(body: String): PinResult {
+    /** The waiting states come back as HTTP 400 with an `error` code; a token as 200. */
+    fun parsePoll(body: String, code: Int = 200): PollResult {
         val root = obj(body)
-        root.text("access_token")?.takeIf { root.text("result") == "OK" }?.let { return PinResult.Token(it) }
-        if (root.containsKey("device_code")) return PinResult.Expired
-        return PinResult.Pending
+        when (root.text("error")) {
+            "authorization_pending" -> return PollResult.Pending
+            "slow_down" -> return PollResult.SlowDown
+            "expired_token" -> return PollResult.Expired
+            "access_denied" -> return PollResult.Denied
+        }
+        root.text("access_token")?.takeIf { code in 200..299 && it.isNotEmpty() }?.let { return PollResult.Token(it) }
+        error(root.text("error_description") ?: root.text("message") ?: "Simkl returned HTTP $code")
     }
 
     fun settings(): Request = get("$API/users/settings")

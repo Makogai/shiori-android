@@ -6,6 +6,7 @@ import mihon.feature.media.core.PlayButtonLogic
 import mihon.feature.media.core.SkipSegment
 import mihon.feature.media.core.StreamKind
 import mihon.feature.media.core.SubtitleRef
+import mihon.feature.titles.TitleKind
 
 /** Same names as the iOS `PlayerPhase`. */
 enum class PlayerPhase {
@@ -95,6 +96,8 @@ data class DeadEnd(val message: String, val triedCount: Int)
 @Immutable
 data class PlayerState(
     val title: String = "",
+    /** Whether [title] can show its English one (anime). */
+    val titleKind: TitleKind? = null,
     /** A movie or an anime film: one video, so no episode line, list, next / previous or up next. */
     val single: Boolean = false,
     /** Backdrop, else poster: the fallback still and the watch page's ambient colour. */

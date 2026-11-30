@@ -45,6 +45,8 @@ import mihon.feature.media.ui.detail.MediaDetailScreen
 import mihon.feature.media.ui.library.episodeLabel
 import mihon.feature.media.ui.library.remainingText
 import mihon.feature.media.ui.mediaErrorMessage
+import mihon.feature.titles.displayTitle
+import mihon.feature.titles.titleKind
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.History
 import mihon.icons.materialsymbols.rounded.NewReleases
@@ -233,7 +235,7 @@ private fun UpdatesList(
                     )
                     Column(Modifier.padding(start = 12.dp).weight(1f)) {
                         Text(
-                            item.media.title,
+                            displayTitle(item.media.title, item.media.titleKind),
                             style = MaterialTheme.typography.titleSmall,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -284,7 +286,7 @@ private fun UpdateRow(item: MediaUpdateItem, onClick: () -> Unit, onOpen: () -> 
         )
         Column(Modifier.padding(start = 12.dp).weight(1f)) {
             Text(
-                text = item.media.title,
+                text = displayTitle(item.media.title, item.media.titleKind),
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -367,7 +369,7 @@ private fun HistoryRow(item: MediaHistoryItem, onClick: () -> Unit, onOpen: () -
         )
         Column(Modifier.padding(start = 12.dp).weight(1f)) {
             Text(
-                text = item.media.title,
+                text = displayTitle(item.media.title, item.media.titleKind),
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

@@ -103,6 +103,7 @@ fun ShowHero(
     rating: Pair<Double, String>?,
     topPadding: Dp,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
 ) {
     Box(modifier.fillMaxWidth()) {
         HeroArt(url = backdrop ?: cover, modifier = Modifier.matchParentSize())
@@ -128,6 +129,16 @@ fun ShowHero(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(bottom = 4.dp),
                 )
+                subtitle?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
+                }
                 facts.forEach { FactLine(it) }
                 rating?.let { (value, from) -> RatingLine(value, from, Modifier.padding(top = 4.dp)) }
             }

@@ -216,4 +216,8 @@
         <item quantity="one">%d torrent stream hidden</item>
         <item quantity="other">%d torrent streams hidden</item>
     </plurals>
+    <plurals name="browse_installed">
+        <item quantity="one">%d installed</item>
+        <item quantity="other">%d installed</item>
+    </plurals>
 </resources>

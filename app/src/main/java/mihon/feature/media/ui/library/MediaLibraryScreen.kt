@@ -77,6 +77,9 @@ import mihon.feature.media.ui.detail.MediaDetailScreen
 import mihon.feature.media.ui.extensions.MediaExtensionsScreen
 import mihon.feature.media.ui.mediaErrorMessage
 import mihon.feature.media.update.MediaUpdateJob
+import mihon.feature.titles.displayTitle
+import mihon.feature.titles.rememberTitleAliasState
+import mihon.feature.titles.titleKind
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.Label
 import mihon.icons.materialsymbols.rounded.BookmarkRemove
@@ -133,8 +136,11 @@ fun MediaLibraryScreen(mode: MediaMode) {
         state.entries.filter { MediaLibraryGrouping.matches(it.media, mode, tvFilter) }
     }
     val allLabel = stringResource(MR.strings.all)
-    val tabs = remember(entries, state.categories, state.statusCategories, sort, descending) {
-        MediaLibraryGrouping.tabs(entries, state.categories, state.statusCategories, allLabel, sort, descending)
+    val titles by rememberTitleAliasState()
+    val tabs = remember(entries, state.categories, state.statusCategories, sort, descending, titles) {
+        MediaLibraryGrouping.tabs(entries, state.categories, state.statusCategories, allLabel, sort, descending) {
+            titles.display(it.title, it.titleKind)
+        }
     }
     // Titles that left the library drop out of the selection.
     val selectedEntries = remember(entries, selection) { entries.filter { it.media.id in selection } }
@@ -267,7 +273,7 @@ fun MediaLibraryScreen(mode: MediaMode) {
                         val badgeDescription =
                             stringResource(MR.strings.media_new_episodes_badge, entry.newEpisodes)
                         MediaPosterCell(
-                            title = entry.media.title,
+                            title = displayTitle(entry.media.title, entry.media.titleKind),
                             cover = entry.media.thumbnailUrl,
                             progress = entry.progress,
                             badge = entry.newEpisodes,
@@ -436,7 +442,7 @@ private fun ContinueCard(entry: MediaLibraryEntry, onPlay: () -> Unit, onOpen: (
             showPlay = true,
         )
         Text(
-            text = entry.media.title,
+            text = displayTitle(entry.media.title, entry.media.titleKind),
             style = MaterialTheme.typography.titleSmall,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

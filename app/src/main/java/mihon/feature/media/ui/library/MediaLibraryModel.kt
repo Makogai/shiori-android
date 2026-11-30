@@ -109,9 +109,12 @@ object MediaLibraryGrouping {
         allLabel: String,
         sort: MediaLibrarySort = MediaLibrarySort.TITLE,
         descending: Boolean = false,
+        title: (Media) -> String = Media::title,
     ): List<MediaLibraryTab> {
         if (categories.isEmpty()) {
-            return listOf(MediaLibraryTab(MediaCategory(ALL_ID, allLabel, 0, 0), sorted(entries, sort, descending)))
+            return listOf(
+                MediaLibraryTab(MediaCategory(ALL_ID, allLabel, 0, 0), sorted(entries, sort, descending, title)),
+            )
         }
         val known = categories.map { it.id }.toSet()
         val byCategory = mutableMapOf<Long, MutableList<MediaLibraryEntry>>()
@@ -123,13 +126,21 @@ object MediaLibraryGrouping {
             targets.forEach { byCategory.getOrPut(it) { mutableListOf() } += entry }
         }
         return categories.sortedBy { it.order }.map { category ->
-            MediaLibraryTab(category, sorted(byCategory[category.id].orEmpty(), sort, descending))
+            MediaLibraryTab(category, sorted(byCategory[category.id].orEmpty(), sort, descending, title))
         }
     }
 
-    /** Titles A–Z, most recently watched, most recently added, or most new episodes first; [descending] flips it. */
-    fun sorted(entries: List<MediaLibraryEntry>, sort: MediaLibrarySort, descending: Boolean): List<MediaLibraryEntry> {
-        val byTitle = compareBy<MediaLibraryEntry> { it.media.title.lowercase() }
+    /**
+     * Titles A–Z (by the shown [title]), most recently watched, most recently added, or most new episodes first;
+     * [descending] flips it.
+     */
+    fun sorted(
+        entries: List<MediaLibraryEntry>,
+        sort: MediaLibrarySort,
+        descending: Boolean,
+        title: (Media) -> String = Media::title,
+    ): List<MediaLibraryEntry> {
+        val byTitle = compareBy<MediaLibraryEntry> { title(it.media).lowercase() }
         val comparator = when (sort) {
             MediaLibrarySort.TITLE -> byTitle
             MediaLibrarySort.LAST_WATCHED -> compareByDescending<MediaLibraryEntry> { it.lastWatched }.then(byTitle)

@@ -46,6 +46,8 @@ import mihon.core.metro.IsDebugBuild
 import mihon.data.cache.ChapterCache
 import mihon.domain.extension.interactor.GetExtensionStoreCountAsFlow
 import mihon.domain.extension.repository.ExtensionStoreRepository
+import mihon.feature.browse.modern.BrowseStylePreferences
+import mihon.feature.browse.modern.ModernScheduleStore
 import mihon.feature.cleanup.ReadChapterCleanup
 import mihon.feature.friends.data.FriendsPreferences
 import mihon.feature.friends.ui.ArenaAlerts
@@ -71,6 +73,7 @@ import mihon.feature.media.ui.detail.MediaPlaybackLauncher
 import mihon.feature.media.ui.detail.MediaSync
 import mihon.feature.sourcehealth.SourceHealthMonitor
 import mihon.feature.sourcehealth.SourceHealthPreferences
+import mihon.feature.titles.TitleAliases
 import mihon.feature.tracklibrary.TrackLibraryPreferences
 import nl.adaptivity.xmlutil.serialization.XML
 import shiori.domain.media.repository.MediaEpisodeRepository
@@ -155,7 +158,10 @@ interface AppGraph : ViewModelGraph {
     val mediaTrackingPreferences: MediaTrackingPreferences
     val tvTrackers: TvTrackers
     val tvRecommendations: TvRecommendations
+    val titleAliases: TitleAliases
     val discoverPreferences: DiscoverPreferences
+    val browseStylePreferences: BrowseStylePreferences
+    val modernScheduleStore: ModernScheduleStore
     val stremioPreferences: StremioPreferences
     val stremioAddonManager: StremioAddonManager
     val stremioProvider: StremioProvider

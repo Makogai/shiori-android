@@ -2,8 +2,10 @@ package mihon.feature.media.tracking
 
 import eu.kanade.tachiyomi.data.track.anime.AnimeStatus
 import eu.kanade.tachiyomi.data.track.anime.ScrobbleAction
+import eu.kanade.tachiyomi.data.track.simkl.SimklDeviceCode
 import eu.kanade.tachiyomi.data.track.simkl.SimklRequests
 import eu.kanade.tachiyomi.data.track.simkl.SimklSynced
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -25,23 +27,40 @@ class SimklRequestsTest {
     private fun JsonObject.str(key: String) = this[key]!!.jsonPrimitive.content
 
     @Test
-    fun `pin request and poll results`() {
-        SimklRequests.pin().url.encodedPath shouldBe "/oauth/pin"
-        val pin = SimklRequests.parsePin(
-            """{"result":"OK","device_code":"DEVICE_CODE","user_code":"AB12C",
-                "verification_url":"https://simkl.com/pin","expires_in":900,"interval":5}""",
+    fun `device code request uses oauth2 and the prefilled link`() {
+        val request = SimklRequests.deviceCode("cid")
+        request.method shouldBe "POST"
+        request.url.encodedPath shouldBe "/oauth2/device"
+        request.json().str("client_id") shouldBe "cid"
+        val code = SimklRequests.parseDeviceCode(
+            """{"device_code":"dev","user_code":"ZGAP-KDGG","verification_uri":"https://simkl.com/pin",
+                "verification_uri_complete":"https://simkl.com/pin?user_code=ZGAP-KDGG","expires_in":900,"interval":5}""",
         )
-        pin.userCode shouldBe "AB12C"
-        pin.verificationUrl shouldBe "https://simkl.com/pin"
-        pin.interval shouldBe 5
-        SimklRequests.pollPin("AB12C").url.encodedPath shouldBe "/oauth/pin/AB12C"
-        SimklRequests.parsePoll("""{"result":"OK","access_token":"tok"}""") shouldBe
-            SimklRequests.PinResult.Token("tok")
-        SimklRequests.parsePoll("""{"result":"KO","message":"Authorization pending"}""") shouldBe
-            SimklRequests.PinResult.Pending
-        // A gone code answers with a fresh init response.
-        SimklRequests.parsePoll("""{"result":"OK","device_code":"DEVICE_CODE","user_code":"ZZ"}""") shouldBe
-            SimklRequests.PinResult.Expired
+        code shouldBe SimklDeviceCode("dev", "ZGAP-KDGG", "https://simkl.com/pin?user_code=ZGAP-KDGG", 900, 5)
+        SimklRequests.parseDeviceCode("""{"device_code":"d","user_code":"AB"}""").verificationUrl shouldBe
+            "https://simkl.com/pin"
+        shouldThrow<IllegalStateException> {
+            SimklRequests.parseDeviceCode("""{"error":"unauthorized_client","message":"no"}""")
+        }
+    }
+
+    @Test
+    fun `device poll request and results`() {
+        val request = SimklRequests.pollToken("cid", "dev")
+        request.method shouldBe "POST"
+        request.url.encodedPath shouldBe "/oauth2/token"
+        val body = request.json()
+        body.str("client_id") shouldBe "cid"
+        body.str("grant_type") shouldBe "urn:ietf:params:oauth:grant-type:device_code"
+        body.str("device_code") shouldBe "dev"
+        SimklRequests.parsePoll("""{"access_token":"tok","token_type":"bearer","scope":"public"}""") shouldBe
+            SimklRequests.PollResult.Token("tok")
+        SimklRequests.parsePoll("""{"error":"authorization_pending","error_description":"wait"}""", 400) shouldBe
+            SimklRequests.PollResult.Pending
+        SimklRequests.parsePoll("""{"error":"slow_down"}""", 400) shouldBe SimklRequests.PollResult.SlowDown
+        SimklRequests.parsePoll("""{"error":"expired_token"}""", 400) shouldBe SimklRequests.PollResult.Expired
+        SimklRequests.parsePoll("""{"error":"access_denied"}""", 400) shouldBe SimklRequests.PollResult.Denied
+        shouldThrow<IllegalStateException> { SimklRequests.parsePoll("""{"error":"invalid_client"}""", 400) }
     }
 
     @Test

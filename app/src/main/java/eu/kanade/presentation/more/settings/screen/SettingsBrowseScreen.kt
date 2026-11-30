@@ -14,6 +14,8 @@ import eu.kanade.presentation.more.settings.screen.browse.ExtensionStoresScreen
 import eu.kanade.tachiyomi.util.system.AuthenticatorUtil.authenticate
 import mihon.app.di.appGraph
 import mihon.domain.extension.model.ContentWarning
+import mihon.feature.browse.modern.BrowseStylePicker
+import mihon.feature.browse.modern.CustomizeBrowseScreen
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.pluralStringResource
@@ -36,6 +38,18 @@ object SettingsBrowseScreen : SearchableSettings {
         val reposCount by getExtensionStoreCountAsFlow().collectAsState(0)
 
         return listOf(
+            Preference.PreferenceGroup(
+                title = stringResource(MR.strings.browse_style),
+                preferenceItems = listOf(
+                    Preference.PreferenceItem.CustomPreference(stringResource(MR.strings.browse_style)) {
+                        BrowseStylePicker()
+                    },
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(MR.strings.browse_customize),
+                        onClick = { navigator.push(CustomizeBrowseScreen()) },
+                    ),
+                ),
+            ),
             Preference.PreferenceGroup(
                 title = stringResource(MR.strings.label_sources),
                 preferenceItems = listOf(

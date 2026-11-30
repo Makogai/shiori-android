@@ -71,6 +71,7 @@ import eu.kanade.tachiyomi.ui.player.PlayerViewModel
 import eu.kanade.tachiyomi.ui.player.SubtitleStyle
 import kotlinx.coroutines.delay
 import mihon.feature.media.core.StreamKind
+import mihon.feature.titles.displayTitle
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Lock
 import mihon.icons.materialsymbols.rounded.Settings
@@ -654,7 +655,7 @@ private fun WatchPage(viewModel: PlayerViewModel, onSheet: (PlayerSheet) -> Unit
         item(key = "header") {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    state.title,
+                    displayTitle(state.title, state.titleKind),
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,

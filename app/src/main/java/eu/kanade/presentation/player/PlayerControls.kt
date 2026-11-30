@@ -63,6 +63,7 @@ import eu.kanade.tachiyomi.ui.player.PlayerPhase
 import eu.kanade.tachiyomi.ui.player.PlayerPosition
 import eu.kanade.tachiyomi.ui.player.PlayerState
 import mihon.feature.media.core.SkipSegment
+import mihon.feature.titles.displayTitle
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.AspectRatio
 import mihon.icons.materialsymbols.rounded.Bedtime
@@ -195,7 +196,7 @@ fun PlayerTopBar(
         )
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(
-                text = state.title,
+                text = displayTitle(state.title, state.titleKind),
                 color = Color.White,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,

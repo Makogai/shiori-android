@@ -8,6 +8,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.ui.library.LibraryItem
+import mihon.feature.titles.TitleKind
+import mihon.feature.titles.displayTitle
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.model.MangaCover
 import tachiyomi.presentation.core.components.FastScrollLazyColumn
@@ -47,7 +49,7 @@ internal fun LibraryList(
             val manga = libraryItem.libraryManga.manga
             MangaListItem(
                 isSelected = manga.id in selection,
-                title = manga.title,
+                title = displayTitle(manga.title, TitleKind.MANGA),
                 coverData = MangaCover(
                     mangaId = manga.id,
                     sourceId = manga.source,

@@ -36,6 +36,7 @@ import kotlinx.coroutines.sync.withPermit
 import logcat.LogPriority
 import mihon.app.di.appGraph
 import mihon.feature.media.runtime.MediaOptions
+import mihon.feature.titles.titleKind
 import shiori.domain.media.model.Media
 import shiori.domain.media.model.MediaEpisode
 import shiori.domain.media.model.MediaExternalId
@@ -125,19 +126,27 @@ class MediaUpdateJob(context: Context, params: WorkerParameters) : CoroutineWork
 
     private fun notify(updates: List<Pair<Media, List<MediaEpisode>>>) {
         val context = applicationContext
+        val titleAliases = context.appGraph.titleAliases
+        fun Media.shownTitle() = titleAliases.display(title, titleKind)
         val hide = context.appGraph.securityPreferences.hideNotificationContent.get()
         val total = updates.sumOf { it.second.size }
         context.notify(ID_NEW_EPISODES, Notifications.CHANNEL_NEW_CHAPTERS) {
             setContentTitle(context.stringResource(MR.strings.media_notification_new_episodes))
             setContentText(
                 if (updates.size == 1 && !hide) {
-                    updates.first().first.title
+                    updates.first().first.shownTitle()
                 } else {
                     context.pluralStringResource(MR.plurals.media_notification_new_episodes_summary, total, total)
                 },
             )
             if (!hide && updates.size > 1) {
-                setStyle(NotificationCompat.BigTextStyle().bigText(updates.joinToString("\n") { it.first.title }))
+                setStyle(
+                    NotificationCompat.BigTextStyle().bigText(
+                        updates.joinToString("\n") {
+                            it.first.shownTitle()
+                        },
+                    ),
+                )
             }
             setSmallIcon(R.drawable.ic_shiori)
             setGroup(GROUP_NEW_EPISODES)
@@ -150,7 +159,7 @@ class MediaUpdateJob(context: Context, params: WorkerParameters) : CoroutineWork
         if (hide) return
         updates.forEach { (media, episodes) ->
             val notification = context.notificationBuilder(Notifications.CHANNEL_NEW_CHAPTERS) {
-                setContentTitle(media.title)
+                setContentTitle(media.shownTitle())
                 setContentText(
                     context.pluralStringResource(MR.plurals.media_notification_episodes, episodes.size, episodes.size),
                 )

@@ -15,6 +15,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,9 +27,17 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import coil3.compose.AsyncImage
 import eu.kanade.presentation.components.AppBar
+import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.components.tabRootScrollBehavior
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import mihon.app.di.appGraph
+import mihon.feature.browse.modern.BrowseStyleDialog
+import mihon.feature.browse.modern.CustomizeBrowseSheet
+import mihon.feature.browse.modern.ModernAnimeContent
+import mihon.feature.browse.modern.ModernTvContent
+import mihon.feature.browse.modern.StyledBrowse
+import mihon.feature.browse.modern.browseAccent
+import mihon.feature.browse.modern.browseOptions
 import mihon.feature.media.discover.schedule.ScheduleScreen
 import mihon.feature.media.discover.ui.DiscoverContent
 import mihon.feature.media.runtime.InstalledMediaSource
@@ -61,9 +72,63 @@ import tachiyomi.presentation.core.util.collectAsState as collectPreferenceAsSta
  */
 @Composable
 fun MediaBrowseScreen(mode: MediaMode) {
-    val navigator = LocalNavigator.currentOrThrow
     val context = LocalContext.current
     LaunchedEffect(Unit) { (context as? MainActivity)?.ready = true }
+    StyledBrowse(traditional = { TraditionalMediaBrowse(mode) }, modern = { ModernMediaBrowse(mode) })
+}
+
+/** Modern Browse in a media mode: the page of shelves; Schedule (anime) moves to the "…" menu. */
+@Composable
+private fun ModernMediaBrowse(mode: MediaMode) {
+    val navigator = LocalNavigator.currentOrThrow
+    var picking by rememberSaveable { mutableStateOf(false) }
+    var customizing by rememberSaveable { mutableStateOf(false) }
+    Scaffold(
+        topBarScrollBehavior = tabRootScrollBehavior(),
+        topBar = { scrollBehavior ->
+            AppBar(
+                title = stringResource(MR.strings.browse),
+                largeTitle = true,
+                scrollBehavior = scrollBehavior,
+                actions = {
+                    AppBarActions(
+                        listOf(
+                            AppBar.Action(
+                                title = stringResource(MR.strings.media_extensions_title),
+                                icon = MaterialSymbols.RoundedFilled.Extension,
+                                iconTint = browseAccent(mode),
+                                onClick = {
+                                    navigator.push(MediaExtensionsScreen(if (mode == MediaMode.MOVIES_TV) 1 else 0))
+                                },
+                            ),
+                        ) + browseOptions(onStyle = { picking = true }, onCustomize = { customizing = true }) +
+                            listOfNotNull(
+                                AppBar.OverflowAction(
+                                    title = stringResource(MR.strings.schedule_title),
+                                    onClick = { navigator.push(ScheduleScreen()) },
+                                ).takeIf { mode == MediaMode.ANIME },
+                            ),
+                    )
+                },
+            )
+        },
+    ) { padding ->
+        if (mode == MediaMode.MOVIES_TV) {
+            ModernTvContent(padding, onCustomize = { customizing = true })
+        } else {
+            ModernAnimeContent(padding, onCustomize = { customizing = true })
+        }
+    }
+    if (picking) BrowseStyleDialog(onDismissRequest = { picking = false })
+    if (customizing) CustomizeBrowseSheet(mode, onDismissRequest = { customizing = false })
+}
+
+@Composable
+private fun TraditionalMediaBrowse(mode: MediaMode) {
+    val navigator = LocalNavigator.currentOrThrow
+    val context = LocalContext.current
+    var picking by rememberSaveable { mutableStateOf(false) }
+    var customizing by rememberSaveable { mutableStateOf(false) }
     val discoverPreferences = context.appGraph.discoverPreferences
     val segment by discoverPreferences.browseSegment.collectPreferenceAsState()
     val discover = segment == 0
@@ -94,6 +159,7 @@ fun MediaBrowseScreen(mode: MediaMode) {
                             contentDescription = stringResource(MR.strings.media_extensions_title),
                         )
                     }
+                    AppBarActions(browseOptions(onStyle = { picking = true }, onCustomize = { customizing = true }))
                 },
                 bottomContent = {
                     SegmentedPicker(
@@ -118,6 +184,8 @@ fun MediaBrowseScreen(mode: MediaMode) {
             else -> MediaSourcesList(Modifier.padding(padding)) { navigator.push(MediaExtensionsScreen()) }
         }
     }
+    if (picking) BrowseStyleDialog(onDismissRequest = { picking = false })
+    if (customizing) CustomizeBrowseSheet(mode, onDismissRequest = { customizing = false })
 }
 
 @Composable

@@ -23,7 +23,7 @@ class SimklInterceptor(
             .header("User-Agent", "$APP_NAME/$appVersion")
             .header("Content-Type", "application/json")
         val token = account.token()
-        val public = original.url.encodedPath.startsWith("/oauth/") || original.url.encodedPath.startsWith("/search/")
+        val public = original.url.encodedPath.startsWith("/oauth") || original.url.encodedPath.startsWith("/search/")
         if (token != null && !public) builder.header("Authorization", "Bearer $token")
         return chain.proceed(builder.build())
     }

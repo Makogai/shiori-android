@@ -198,6 +198,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         scope.launch { graph.mediaCaches.trim() }
         // Picks up the download queue again after the process was gone
         graph.mediaDownloads.start()
+        graph.titleAliases.start()
 
         // Media episode updates follow the manga library's schedule, and run only with media on.
         merge(

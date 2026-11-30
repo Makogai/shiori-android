@@ -14,32 +14,37 @@ import mihon.domain.library.model.search.MangaField
 import mihon.domain.library.model.search.NotNode
 import mihon.domain.library.model.search.OrNode
 import mihon.domain.library.model.search.QueryNode
+import mihon.feature.titles.TitleAliasState
+import mihon.feature.titles.TitleKind
 import tachiyomi.source.local.LocalSource
 import kotlin.math.abs
 import kotlin.time.Instant
 
-fun QueryNode.matches(item: LibraryItem): Boolean {
+/** [titles] lets a title search also find the cached English title. */
+fun QueryNode.matches(item: LibraryItem, titles: TitleAliasState = TitleAliasState()): Boolean {
     return when (this) {
-        is AndNode -> children.all { it.matches(item) }
-        is OrNode -> children.any { it.matches(item) }
-        is NotNode -> !child.matches(item)
+        is AndNode -> children.all { it.matches(item, titles) }
+        is OrNode -> children.any { it.matches(item, titles) }
+        is NotNode -> !child.matches(item, titles)
         is EmptyQueryNode -> true
-        is GeneralQueryNode -> matches(item)
-        is FieldQueryNode -> matches(item)
+        is GeneralQueryNode -> matches(item, titles)
+        is FieldQueryNode -> matches(item, titles)
         is ComparisonQueryNode -> matches(item)
     }
 }
 
-private fun GeneralQueryNode.matches(item: LibraryItem): Boolean {
+private fun GeneralQueryNode.matches(item: LibraryItem, titles: TitleAliasState): Boolean {
     val manga = item.libraryManga.manga
+    val english = titles.english(manga.title, TitleKind.MANGA)
 
     // Use when so each added field has to be handled explicitly
     val match = MangaField.entries.any { field ->
         if (field.fieldOnly) return@any false
 
         when (field) {
-            MangaField.TITLE -> manga.title.contains(value, ignoreCase = true) ||
-                FuzzySearch.matches(value, manga.title)
+            MangaField.TITLE -> listOfNotNull(manga.title, english).any {
+                it.contains(value, ignoreCase = true) || FuzzySearch.matches(value, it)
+            }
             MangaField.AUTHOR -> manga.author?.let { FuzzySearch.matches(value, it) } ?: false
             MangaField.ARTIST -> manga.artist?.let { FuzzySearch.matches(value, it) } ?: false
             MangaField.DESCRIPTION -> manga.description?.contains(value, ignoreCase = true) ?: false
@@ -57,7 +62,7 @@ private fun GeneralQueryNode.matches(item: LibraryItem): Boolean {
     return if (negated) !match else match
 }
 
-private fun FieldQueryNode.matches(item: LibraryItem): Boolean {
+private fun FieldQueryNode.matches(item: LibraryItem, titles: TitleAliasState): Boolean {
     val manga = item.libraryManga.manga
 
     val match = when (field) {
@@ -82,9 +87,16 @@ private fun FieldQueryNode.matches(item: LibraryItem): Boolean {
             value.toLongOrNull()?.let { it == manga.source } ?: false
         }
 
+        MangaField.TITLE -> {
+            if (value.isEmpty()) {
+                manga.title.isEmpty()
+            } else {
+                titles.matches(manga.title, TitleKind.MANGA, value)
+            }
+        }
+
         else -> {
             val text = when (field) {
-                MangaField.TITLE -> manga.title
                 MangaField.AUTHOR -> manga.author
                 MangaField.ARTIST -> manga.artist
                 MangaField.DESCRIPTION -> manga.description
@@ -92,7 +104,8 @@ private fun FieldQueryNode.matches(item: LibraryItem): Boolean {
                 MangaField.LANGUAGE -> item.sourceLanguage
 
                 // unreachable; added here to make `when` exhaustive
-                MangaField.GENRE, MangaField.SOURCE, MangaField.SOURCE_ID -> error("How did we get here?")
+                MangaField.TITLE, MangaField.GENRE, MangaField.SOURCE, MangaField.SOURCE_ID ->
+                    error("How did we get here?")
             }
 
             if (value.isEmpty()) {

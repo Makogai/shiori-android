@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import mihon.feature.media.discover.CatalogMedia
 import mihon.feature.media.discover.CatalogSeason
 import mihon.feature.media.ui.MediaCarouselPoster
+import mihon.feature.titles.aniListTitle
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.ChevronRight
 import mihon.icons.materialsymbols.rounded.Refresh
@@ -107,7 +108,7 @@ fun CatalogPosterRow(
     ) {
         items(items, key = { it.id }) { media ->
             MediaCarouselPoster(
-                title = media.title,
+                title = aniListTitle(media.title, media.english),
                 cover = media.cover,
                 subtitle = subtitle(media),
                 onClick = { onOpen(media) },

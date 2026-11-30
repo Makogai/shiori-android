@@ -146,6 +146,8 @@ import mihon.feature.readerextras.ReaderExtrasViewModel
 import mihon.feature.readerextras.readerExtrasActions
 import mihon.feature.readingpace.ReadingPaceViewModel
 import mihon.feature.readingpace.timeLeftLabel
+import mihon.feature.titles.TitleKind
+import mihon.feature.titles.displayTitle
 import tachiyomi.core.common.Constants
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
@@ -708,7 +710,7 @@ class ReaderActivity : BaseActivity() {
         ReaderAppBars(
             visible = state.menuVisible,
 
-            mangaTitle = state.manga?.title,
+            mangaTitle = state.manga?.title?.let { displayTitle(it, TitleKind.MANGA) },
             chapterTitle = listOfNotNull(state.currentChapter?.chapter?.name, timeLeft).joinToString(" · "),
             navigateUp = onBackPressedDispatcher::onBackPressed,
             onClickTopAppBar = ::openMangaScreen,

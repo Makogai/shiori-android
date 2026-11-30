@@ -14,8 +14,8 @@ import java.io.File
 class MediaDatabaseMigrationTest {
 
     @Test
-    fun `schema starts at version 1`() {
-        MediaDatabase.Schema.version shouldBe 1L
+    fun `schema is at version 2`() {
+        MediaDatabase.Schema.version shouldBe 2L
     }
 
     @Test
@@ -34,6 +34,7 @@ class MediaDatabaseMigrationTest {
             "stremio_addon",
             "media_source_repo",
             "media_mapping",
+            "title_alias",
         )
     }
 

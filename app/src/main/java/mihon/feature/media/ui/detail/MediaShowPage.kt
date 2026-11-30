@@ -51,6 +51,8 @@ import mihon.feature.media.download.MediaDownloadItem
 import mihon.feature.media.download.ui.MovieDownloadButton
 import mihon.feature.media.tracking.tv.TvRec
 import mihon.feature.media.ui.library.remainingText
+import mihon.feature.titles.TitleKind
+import mihon.feature.titles.rememberTitleAliasState
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.CalendarMonth
 import mihon.icons.materialsymbols.rounded.Check
@@ -216,7 +218,13 @@ fun ShowPage(
     val info = state.info
     val anilist = info?.anilist
     val tmdb = info?.tmdb
-    val title = detail?.item?.title?.ifBlank { null } ?: state.media?.title ?: fallbackTitle.orEmpty()
+    val sourceTitle = detail?.item?.title?.ifBlank { null } ?: state.media?.title ?: fallbackTitle.orEmpty()
+    // English titles are cached under the library title
+    val titles by rememberTitleAliasState()
+    val aliasKind = TitleKind.ANIME.takeIf { kind == ShowKind.ANIME }
+    val aliasTitle = state.media?.title ?: sourceTitle
+    val title = titles.display(aliasTitle, aliasKind).takeIf { it != aliasTitle } ?: sourceTitle
+    val otherName = titles.otherName(aliasTitle, aliasKind)
     val cover = detail?.item?.cover ?: state.media?.thumbnailUrl ?: fallbackCover
     val backdrop = anilist?.banner ?: info?.cinemeta?.background ?: state.media?.backgroundUrl
     val trailer = state.trailer ?: tmdb?.trailerYoutube
@@ -248,6 +256,7 @@ fun ShowPage(
             ShowHero(
                 kind = kind,
                 title = title,
+                subtitle = otherName,
                 cover = cover,
                 backdrop = backdrop,
                 facts = when {

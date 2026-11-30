@@ -61,6 +61,7 @@ object SettingsLibraryScreen : SearchableSettings {
             getCategoriesGroup(LocalNavigator.currentOrThrow, allCategories, libraryPreferences),
             getGlobalUpdateGroup(allCategories, libraryPreferences),
             getSourceHealthGroup(LocalNavigator.currentOrThrow),
+            getTitlesGroup(libraryPreferences),
             getSeriesPageGroup(libraryPreferences),
             getBehaviorGroup(libraryPreferences),
         )
@@ -276,6 +277,20 @@ object SettingsLibraryScreen : SearchableSettings {
     }
 
     @Composable
+    private fun getTitlesGroup(libraryPreferences: LibraryPreferences): Preference.PreferenceGroup {
+        return Preference.PreferenceGroup(
+            title = stringResource(MR.strings.pref_category_titles),
+            preferenceItems = listOf(
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = libraryPreferences.englishTitles,
+                    title = stringResource(MR.strings.pref_english_titles),
+                    subtitle = stringResource(MR.strings.pref_english_titles_summary),
+                ),
+            ),
+        )
+    }
+
+    @Composable
     private fun getSeriesPageGroup(libraryPreferences: LibraryPreferences): Preference.PreferenceGroup {
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.pref_category_series_page),
@@ -289,11 +304,6 @@ object SettingsLibraryScreen : SearchableSettings {
                     preference = libraryPreferences.detailsMoreLikeThis,
                     title = stringResource(MR.strings.pref_details_more_like_this),
                     subtitle = stringResource(MR.strings.pref_details_more_like_this_summary),
-                ),
-                Preference.PreferenceItem.SwitchPreference(
-                    preference = libraryPreferences.detailsMoreLikeThisEnglish,
-                    title = stringResource(MR.strings.pref_details_more_like_this_english),
-                    subtitle = stringResource(MR.strings.pref_details_more_like_this_english_summary),
                 ),
             ),
         )

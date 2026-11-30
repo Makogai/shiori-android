@@ -206,9 +206,11 @@ class LibraryPreferences(
 
     val detailsMoreLikeThis: Preference<Boolean> = preferenceStore.getBoolean("details_more_like_this", true)
 
-    /** Also show AniList's English title under each "More like this" title, when it differs. */
-    val detailsMoreLikeThisEnglish: Preference<Boolean> =
-        preferenceStore.getBoolean("details_more_like_this_english", false)
+    /**
+     * Anime and manga show their English title from AniList or MyAnimeList everywhere, "More like this" included.
+     * Replaces `details_more_like_this_english` (`EnglishTitlesMigration`).
+     */
+    val englishTitles: Preference<Boolean> = preferenceStore.getBoolean("pref_english_titles", false)
 
     /** Whether "More like this" is expanded; one choice for every series. */
     val detailsMoreLikeThisExpanded: Preference<Boolean> =

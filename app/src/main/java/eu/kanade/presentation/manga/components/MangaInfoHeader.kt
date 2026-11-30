@@ -88,6 +88,8 @@ import eu.kanade.tachiyomi.util.system.copyToClipboard
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.daysUntil
 import mihon.app.di.appGraph
+import mihon.feature.titles.TitleKind
+import mihon.feature.titles.rememberTitleAliasState
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.AttachMoney
 import mihon.icons.materialsymbols.rounded.Block
@@ -468,8 +470,9 @@ private fun ColumnScope.MangaContentInfo(
     textAlign: TextAlign? = LocalTextStyle.current.textAlign,
 ) {
     val context = LocalContext.current
+    val titleAliases by rememberTitleAliasState()
     Text(
-        text = title.ifBlank { stringResource(MR.strings.unknown_title) },
+        text = titleAliases.display(title, TitleKind.MANGA).ifBlank { stringResource(MR.strings.unknown_title) },
         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
         maxLines = 4,
         overflow = TextOverflow.Ellipsis,
@@ -486,6 +489,17 @@ private fun ColumnScope.MangaContentInfo(
         ),
         textAlign = textAlign,
     )
+
+    titleAliases.otherName(title, TitleKind.MANGA)?.let { otherName ->
+        Text(
+            text = otherName,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.secondaryItemAlpha(),
+            textAlign = textAlign,
+        )
+    }
 
     Spacer(modifier = Modifier.height(2.dp))
 

@@ -50,6 +50,8 @@ import mihon.feature.media.download.DownloadStorage
 import mihon.feature.media.download.MediaDownloadItem
 import mihon.feature.media.ui.detail.ShowKind
 import mihon.feature.media.ui.library.episodeLabel
+import mihon.feature.titles.displayTitle
+import mihon.feature.titles.mediaTitleKind
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Delete
 import mihon.icons.materialsymbols.rounded.DeleteSweep
@@ -228,7 +230,7 @@ private fun ShowHeader(first: MediaDownloadItem, bytes: Long, onDelete: () -> Un
     ) {
         Box(Modifier.size(8.dp).background(accent, CircleShape))
         Text(
-            first.info.title,
+            displayTitle(first.info.title, mediaTitleKind(first.info.kind)),
             style = MaterialTheme.typography.titleSmall,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -289,7 +291,7 @@ private fun DownloadRow(item: MediaDownloadItem, onClick: () -> Unit, onAction: 
         ) {
             if (item.phase != DownloadPhase.DONE) {
                 Text(
-                    info.title,
+                    displayTitle(info.title, mediaTitleKind(info.kind)),
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

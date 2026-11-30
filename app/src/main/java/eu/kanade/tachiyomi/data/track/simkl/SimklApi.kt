@@ -20,11 +20,11 @@ import shiori.domain.media.model.MediaKind
 import shiori.domain.media.model.MediaTrack
 
 /**
- * Simkl for Movies & TV (and anime when the user turns it on): PIN login, history, lists, ratings and scrobbling.
+ * Simkl for Movies & TV (and anime when the user turns it on): OAuth 2.0 device login, history, lists, ratings and scrobbling.
  * Items are matched by IMDb / TMDB / TVDB / MAL ids, which Simkl resolves itself.
  */
 class SimklApi(
-    clientId: String,
+    private val clientId: String,
     appVersion: String,
     private val account: SimklAccount,
     baseClient: OkHttpClient,
@@ -43,12 +43,14 @@ class SimklApi(
 
     // region Login
 
-    suspend fun requestPin(): SimklPin = SimklRequests.parsePin(call(SimklRequests.pin()))
+    suspend fun requestDeviceCode(): SimklDeviceCode =
+        SimklRequests.parseDeviceCode(rawCall(SimklRequests.deviceCode(clientId)).first)
 
-    /** One poll; on a token the login is stored. */
-    suspend fun pollPin(userCode: String): SimklRequests.PinResult {
-        val result = SimklRequests.parsePoll(call(SimklRequests.pollPin(userCode)))
-        if (result is SimklRequests.PinResult.Token) {
+    /** One poll; on a token the login is stored. Tokens from the old PIN login stay valid. */
+    suspend fun pollDeviceCode(deviceCode: String): SimklRequests.PollResult {
+        val (body, code) = rawCall(SimklRequests.pollToken(clientId, deviceCode))
+        val result = SimklRequests.parsePoll(body, code)
+        if (result is SimklRequests.PollResult.Token) {
             account.setToken(result.accessToken)
             runCatching { SimklRequests.parseUsername(call(SimklRequests.settings())) }.getOrNull()
                 ?.let(account.username::set)
@@ -199,6 +201,11 @@ class SimklApi(
 
     private fun requireLogin() {
         if (!account.isLoggedIn) throw AnimeTrackerAuthException("Not authenticated with Simkl")
+    }
+
+    /** The body and status, for the login calls that answer errors with a JSON body. */
+    private suspend fun rawCall(request: Request): Pair<String, Int> = withContext(Dispatchers.IO) {
+        client.newCall(request).await().use { response -> response.body.string().ifBlank { "{}" } to response.code }
     }
 
     private suspend fun call(request: Request): String = withContext(Dispatchers.IO) {

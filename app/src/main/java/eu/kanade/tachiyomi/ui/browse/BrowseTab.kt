@@ -6,6 +6,9 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -27,6 +30,12 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.receiveAsFlow
+import mihon.feature.browse.modern.BrowseStyleDialog
+import mihon.feature.browse.modern.CustomizeBrowseSheet
+import mihon.feature.browse.modern.ModernMangaBrowse
+import mihon.feature.browse.modern.StyledBrowse
+import mihon.feature.browse.modern.browseOptions
+import mihon.feature.media.ui.MediaMode
 import mihon.feature.media.ui.MediaTabHost
 import mihon.feature.media.ui.browse.MediaBrowseScreen
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -63,7 +72,18 @@ data object BrowseTab : Tab {
 
     @Composable
     private fun MangaContent() {
+        StyledBrowse(traditional = { TraditionalMangaContent() }, modern = { ModernMangaBrowse() })
         val context = LocalContext.current
+        LaunchedEffect(Unit) {
+            (context as? MainActivity)?.ready = true
+        }
+    }
+
+    @Composable
+    private fun TraditionalMangaContent() {
+        var picking by rememberSaveable { mutableStateOf(false) }
+        var customizing by rememberSaveable { mutableStateOf(false) }
+        val options = browseOptions(onStyle = { picking = true }, onCustomize = { customizing = true })
 
         // Hoisted for extensions tab's search bar
         val extensionsViewModel = metroViewModel<ExtensionsViewModel>()
@@ -73,7 +93,7 @@ data object BrowseTab : Tab {
             sourcesTab(),
             extensionsTab(extensionsViewModel),
             migrateSourceTab(),
-        )
+        ).map { it.copy(actions = it.actions + options) }
 
         val state = rememberPagerState { tabs.size }
 
@@ -89,8 +109,7 @@ data object BrowseTab : Tab {
                 .collectLatest { state.scrollToPage(1) }
         }
 
-        LaunchedEffect(Unit) {
-            (context as? MainActivity)?.ready = true
-        }
+        if (picking) BrowseStyleDialog(onDismissRequest = { picking = false })
+        if (customizing) CustomizeBrowseSheet(MediaMode.MANGA, onDismissRequest = { customizing = false })
     }
 }

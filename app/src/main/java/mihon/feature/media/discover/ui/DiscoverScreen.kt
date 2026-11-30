@@ -53,6 +53,7 @@ import mihon.feature.media.ui.browse.itemSubtitle
 import mihon.feature.media.ui.detail.MediaDetailScreen
 import mihon.feature.media.ui.library.ContinueWatchingRow
 import mihon.feature.media.ui.library.MediaLibraryEntry
+import mihon.feature.titles.aniListTitle
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Tune
 import tachiyomi.i18n.MR
@@ -275,7 +276,7 @@ private fun AiringTodayRow(
                         else -> time.format(at)
                     }
                     MediaCarouselPoster(
-                        title = entry.media.title,
+                        title = aniListTitle(entry.media.title, entry.media.english),
                         cover = entry.media.cover,
                         subtitle = stringResource(MR.strings.schedule_episode_short, entry.episode) + " · " + whenText,
                         onClick = { onOpen(entry.media) },
