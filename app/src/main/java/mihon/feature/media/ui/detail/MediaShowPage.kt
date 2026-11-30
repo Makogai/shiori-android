@@ -45,6 +45,8 @@ import mihon.feature.media.core.AniListShowClient
 import mihon.feature.media.core.ShowCharacter
 import mihon.feature.media.core.ShowPerson
 import mihon.feature.media.core.ShowRelation
+import mihon.feature.media.download.MediaDownloadItem
+import mihon.feature.media.download.ui.MovieDownloadButton
 import mihon.feature.media.tracking.tv.TvRec
 import mihon.feature.media.ui.library.remainingText
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -204,6 +206,7 @@ fun ShowPage(
     searchOpen: Boolean,
     selectedTab: String,
     onSelectTab: (ShowTab) -> Unit,
+    downloads: Map<Long, MediaDownloadItem> = emptyMap(),
 ) {
     val kind = state.showKind
     val movie = state.movieLayout
@@ -255,7 +258,7 @@ fun ShowPage(
                 topPadding = scope.barHeight,
             )
         }
-        if (movie) movieItems(state, actions)
+        if (movie) movieItems(state, actions, downloads, episodeActions)
         item(key = "actions") { ShowActionRow(actionTiles(state, kind, trailer, actions)) }
         (detail?.description?.ifBlank { null } ?: anilist?.description)?.let { description ->
             item(key = "description") { ShowDescription(description) }
@@ -277,6 +280,7 @@ fun ShowPage(
                     query = state.query,
                     searchOpen = searchOpen,
                     fallbackStill = backdrop ?: cover,
+                    downloads = downloads,
                 ),
                 episodeActions,
             )
@@ -289,7 +293,12 @@ fun ShowPage(
 }
 
 /** Under the movie header: tagline, ratings and the big Play / Resume. */
-private fun LazyListScope.movieItems(state: MediaDetailViewModel.State, actions: ShowPageActions) {
+private fun LazyListScope.movieItems(
+    state: MediaDetailViewModel.State,
+    actions: ShowPageActions,
+    downloads: Map<Long, MediaDownloadItem>,
+    episodeActions: EpisodesTabActions,
+) {
     val info = state.info
     info?.tmdb?.tagline?.let { item(key = "tagline") { Tagline(it) } }
     val ratings = listOfNotNull(
@@ -311,6 +320,14 @@ private fun LazyListScope.movieItems(state: MediaDetailViewModel.State, actions:
             progress = resume?.progress ?: 0f,
             onClick = { actions.onPlay(resume) },
             onLongClick = { resume?.let(actions.onPicker) },
+        )
+    }
+    val movie = state.resume ?: return
+    item(key = "download") {
+        MovieDownloadButton(
+            item = movie.id?.let { downloads[it] },
+            onDownload = { episodeActions.onDownload(movie) },
+            onAction = { episodeActions.onDownloadAction(movie, it) },
         )
     }
 }

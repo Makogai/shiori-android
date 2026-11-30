@@ -43,6 +43,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.components.AdaptiveSheet
+import mihon.feature.media.download.DownloadAction
+import mihon.feature.media.download.MediaDownloadItem
 import mihon.feature.media.ui.MediaProgressBar
 import mihon.feature.media.ui.library.episodeLabel
 import mihon.feature.media.ui.library.formatNumber
@@ -78,6 +80,8 @@ class EpisodesTabModel(
     val query: String,
     val searchOpen: Boolean,
     val fallbackStill: String?,
+    /** Downloads by stored episode id. */
+    val downloads: Map<Long, MediaDownloadItem> = emptyMap(),
 )
 
 class EpisodesTabActions(
@@ -90,7 +94,8 @@ class EpisodesTabActions(
     val onPicker: (EpisodeRow) -> Unit,
     val onWatched: (EpisodeRow, Boolean) -> Unit,
     val onPrevious: (EpisodeRow) -> Unit,
-    val onDownload: () -> Unit,
+    val onDownload: (EpisodeRow) -> Unit,
+    val onDownloadAction: (EpisodeRow, DownloadAction) -> Unit,
 )
 
 /** Season chips and sub/dub, then "28 episodes" with search and options, then rows or a number grid. */
@@ -196,7 +201,9 @@ fun LazyListScope.episodeItems(model: EpisodesTabModel, actions: EpisodesTabActi
                 onPicker = { actions.onPicker(row) },
                 onWatched = { actions.onWatched(row, it) },
                 onPrevious = { actions.onPrevious(row) },
-                onDownload = actions.onDownload,
+                onDownload = { actions.onDownload(row) },
+                download = row.id?.let { model.downloads[it] },
+                onDownloadAction = { actions.onDownloadAction(row, it) },
                 showAirDate = model.display.showAirDates,
                 showRating = model.display.showRatings,
             )

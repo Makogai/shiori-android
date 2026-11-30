@@ -45,6 +45,19 @@ class MediaRepositoryImpl(
         return database.mediaQueries.getWatchedNotInLibrary().awaitAsList().map { it.toDomain() }
     }
 
+    override suspend fun getFavoritesPage(afterTitle: String, afterId: Long, limit: Long): List<DomainMedia> {
+        return database.mediaQueries.getFavoritesPage(afterTitle, afterId, limit).awaitAsList().map { it.toDomain() }
+    }
+
+    override suspend fun getFavoriteIds(): List<Long> = database.mediaQueries.getFavoriteIds().awaitAsList()
+
+    override suspend fun getWatchedNotInLibraryPage(afterId: Long, limit: Long): List<DomainMedia> {
+        return database.mediaQueries.getWatchedNotInLibraryPage(afterId, limit).awaitAsList().map { it.toDomain() }
+    }
+
+    override suspend fun getWatchedNotInLibraryIds(): List<Long> =
+        database.mediaQueries.getWatchedNotInLibraryIds().awaitAsList()
+
     override suspend fun insert(media: DomainMedia): Long {
         return database.mediaQueries.insert(
             kind = media.kind.value,

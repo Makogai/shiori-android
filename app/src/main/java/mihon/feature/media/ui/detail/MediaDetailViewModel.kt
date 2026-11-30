@@ -18,8 +18,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -32,6 +35,9 @@ import mihon.feature.media.core.EpisodeExtras
 import mihon.feature.media.core.MediaStream
 import mihon.feature.media.core.ShowRelation
 import mihon.feature.media.core.StreamOffer
+import mihon.feature.media.download.DownloadAction
+import mihon.feature.media.download.MediaDownloadItem
+import mihon.feature.media.download.MediaDownloads
 import mihon.feature.media.runtime.MediaDetail
 import mihon.feature.media.runtime.MediaOptions
 import mihon.feature.media.runtime.MediaSourceHost
@@ -132,6 +138,7 @@ class MediaDetailViewModel(
     private val relationFinder: RelationFinder,
     private val providers: MediaProviders,
     private val categoryRepository: MediaCategoryRepository,
+    private val mediaDownloads: MediaDownloads,
 ) : ViewModel() {
 
     @AssistedFactory
@@ -232,6 +239,11 @@ class MediaDetailViewModel(
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
+
+    /** Downloads by stored episode id. */
+    val downloads: StateFlow<Map<Long, MediaDownloadItem>> = mediaDownloads.items
+        .map { items -> items.associateBy { it.info.episodeId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     private val key = "$sourceId|$url"
     private val displayStore = EpisodeDisplayStore(preferences)
@@ -456,6 +468,20 @@ class MediaDetailViewModel(
         val media = store(null)
         val episodeId = row?.let { episodeFor(it)?.id }
         launcher.play(context, media, episodeId, chosen)
+    }
+
+    /** Stores the entry if needed and queues [row]'s download. */
+    fun download(row: EpisodeRow) {
+        viewModelScope.launch {
+            val media = runCatching { store(null) }.getOrNull() ?: return@launch
+            val episode = episodeFor(row) ?: return@launch
+            mediaDownloads.enqueue(media, episode)
+        }
+    }
+
+    fun downloadAction(row: EpisodeRow, action: DownloadAction) {
+        val id = row.id ?: return
+        mediaDownloads.act(id, action)
     }
 
     suspend fun streams(row: EpisodeRow): StreamOffer {

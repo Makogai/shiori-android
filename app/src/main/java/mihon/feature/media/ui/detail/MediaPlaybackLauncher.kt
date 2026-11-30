@@ -5,22 +5,27 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.domain.base.BasePreferences
+import eu.kanade.tachiyomi.ui.player.PlaybackEvent
 import eu.kanade.tachiyomi.ui.player.PlayerActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.map
+import mihon.domain.source.health.SourceOperation
 import mihon.feature.media.core.MediaStream
 import mihon.feature.media.core.StreamOffer
+import mihon.feature.media.download.MediaDownloads
 import mihon.feature.media.runtime.MediaOptions
 import mihon.feature.media.stremio.AnimeStremioBridge
 import mihon.feature.media.tracking.MediaTrackingManager
 import mihon.feature.media.tracking.TrackingPlayerHooks
 import mihon.feature.media.tracking.TrackingTexts
 import mihon.feature.media.ui.MediaPreferences
+import mihon.feature.sourcehealth.SourceHealthMonitor
 import shiori.domain.media.model.Media
 import shiori.domain.media.model.MediaEpisode
 import shiori.domain.media.model.MediaKind
+import shiori.domain.media.model.MediaSources
 import shiori.domain.media.repository.MediaEpisodeRepository
 import shiori.domain.media.repository.MediaRepository
 
@@ -39,6 +44,8 @@ class MediaPlaybackLauncher(
     private val basePreferences: BasePreferences,
     private val tracking: MediaTrackingManager,
     private val appContext: Context,
+    private val downloads: MediaDownloads,
+    private val health: SourceHealthMonitor,
 ) {
 
     fun mediaKey(media: Media) = "${media.sourceId}|${media.url}"
@@ -78,6 +85,23 @@ class MediaPlaybackLauncher(
         return providers.stremio.offer(refs)
     }
 
+    /** A JS source's stream lookups feed its source health; Stremio add-ons record their own. */
+    private suspend fun streamsWithHealth(sourceId: Long, block: suspend () -> List<MediaStream>): List<MediaStream> {
+        if (sourceId == MediaSources.STREMIO_ID) return block()
+        return try {
+            block().also {
+                health.record(sourceId, SourceOperation.Pages, if (it.isEmpty()) NoStreamsException() else null)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            health.record(sourceId, SourceOperation.Pages, e)
+            throw e
+        }
+    }
+
+    private class NoStreamsException : Exception("No streams")
+
     suspend fun play(context: Context, media: Media, episodeId: Long? = null, chosen: MediaStream? = null) {
         val host = providers.require(media.sourceId)
         val key = mediaKey(media)
@@ -95,13 +119,26 @@ class MediaPlaybackLauncher(
             episodes = episodes,
             startEpisodeId = episodeId,
             repository = episodeRepository,
-            resolve = { url, category -> host.getVideoSources(url, MediaOptions(category = category)) },
+            resolve = { url, category ->
+                streamsWithHealth(media.sourceId) { host.getVideoSources(url, MediaOptions(category = category)) }
+            },
+            downloaded = { downloads.downloadedStream(it) },
+            fallback = { url, _ ->
+                val episode = episodes.firstOrNull { it.url == url }
+                if (episode == null ||
+                    media.kind != MediaKind.ANIME
+                ) {
+                    emptyList()
+                } else {
+                    animeAddonOffer(media, episode).streams
+                }
+            },
             category = preferences.preferredCategory(key).get().ifBlank { null },
             rememberedLabel = chosen?.label ?: label.get(),
             malId = malId,
             incognito = basePreferences.incognitoMode.get(),
             chosen = chosen,
-            onStreamChosen = { stream -> stream.label?.let(label::set) },
+            onStreamChosen = { stream -> stream.label?.takeIf { stream.downloadId == null }?.let(label::set) },
             imdbId = imdbId,
             memory = TrackMemory(
                 subtitle = subtitleLanguage.get(),
@@ -109,8 +146,16 @@ class MediaPlaybackLauncher(
                 onSubtitle = subtitleLanguage::set,
                 onAudio = audioLanguage::set,
             ),
-            onEpisodeWatched = { hooks.onWatched(it.id.toString(), it.episodeNumber, it.seasonNumber) },
+            onEpisodeWatched = {
+                downloads.onWatched(it.id)
+                hooks.onWatched(it.id.toString(), it.episodeNumber, it.seasonNumber)
+            },
             onPlayback = { episode, event, position, duration ->
+                when (event) {
+                    PlaybackEvent.PLAY -> downloads.flushWatched(playing = episode.id)
+                    PlaybackEvent.CLOSE -> downloads.flushWatched()
+                    PlaybackEvent.PAUSE -> Unit
+                }
                 hooks.onPlayback(
                     episode.id.toString(),
                     episode.episodeNumber,

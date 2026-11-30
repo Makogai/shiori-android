@@ -5,8 +5,9 @@ import mihon.feature.media.core.MediaHttpResponse
 
 /**
  * Debug builds only: an add-on answered in-process at [MANIFEST_URL], for trying the stream picker without a real
- * stream add-on. Its streams are public test videos (Mux's HLS test stream and Blender's open films), a YouTube
- * trailer, an external link and two torrents that must stay hidden.
+ * stream add-on. Its streams are a dead mirror first (it never resolves, so playback and downloads show their
+ * failover), public test videos (Mux's HLS test stream and Blender's open films), a YouTube trailer, an external link
+ * and two torrents that must stay hidden.
  */
 object StremioFixtureAddon {
     private const val BASE = "https://fixture.yorin.invalid"
@@ -36,6 +37,8 @@ object StremioFixtureAddon {
 
     private val STREAMS = """
         {"streams":[
+          {"name":"Test Streams\n1080p","title":"Dead mirror · fails on purpose\nShows the automatic failover",
+           "url":"https://dead-mirror.yorin.invalid/master.m3u8","behaviorHints":{"bingeGroup":"fixture-dead"}},
           {"name":"Test Streams\n1080p","title":"Big Buck Bunny · adaptive HLS\nMux test stream",
            "url":"https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
            "behaviorHints":{"bingeGroup":"fixture-hls","notWebReady":true}},

@@ -40,15 +40,31 @@ class AnimeBackupCreator(
 ) {
 
     /**
-     * Builds the entries a chunk at a time, so only one chunk's episodes are held at once.
+     * Streams the entries: the library a page of [CHUNK_SIZE] titles at a time (and their episodes), then the watched
+     * titles outside it. Only one page is held at once, whatever the library's size; only the ids are kept throughout.
      */
     operator fun invoke(options: BackupOptions): Flow<BackupAnime> = flow {
         if (!options.libraryEntries) return@flow
-        val media = mediaRepository.getFavorites() +
-            if (options.readEntries) mediaRepository.getWatchedNotInLibrary() else emptyList()
-        val ids = media.mapTo(mutableSetOf()) { it.id }
-        media.chunked(CHUNK_SIZE).forEach { chunk ->
-            backupAnime(chunk, options, ids).forEach { emit(it) }
+        val ids = mediaRepository.getFavoriteIds().toHashSet()
+        if (options.readEntries) ids += mediaRepository.getWatchedNotInLibraryIds()
+        var afterTitle = ""
+        var afterId = -1L
+        while (true) {
+            val page = mediaRepository.getFavoritesPage(afterTitle, afterId, CHUNK_SIZE.toLong())
+            if (page.isEmpty()) break
+            backupAnime(page, options, ids).forEach { emit(it) }
+            afterTitle = page.last().title
+            afterId = page.last().id
+            if (page.size < CHUNK_SIZE) break
+        }
+        if (!options.readEntries) return@flow
+        afterId = -1L
+        while (true) {
+            val page = mediaRepository.getWatchedNotInLibraryPage(afterId, CHUNK_SIZE.toLong())
+            if (page.isEmpty()) break
+            backupAnime(page, options, ids).forEach { emit(it) }
+            afterId = page.last().id
+            if (page.size < CHUNK_SIZE) break
         }
     }
 
@@ -187,7 +203,7 @@ class AnimeBackupCreator(
     )
 
     companion object {
-        private const val CHUNK_SIZE = 100
+        const val CHUNK_SIZE = 100
 
         /** The iOS app writes `shiori-ios`. */
         const val APP_ID = "shiori-android"

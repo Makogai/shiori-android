@@ -53,6 +53,34 @@ FROM media M
 WHERE M.favorite = 0
 AND M.id IN (SELECT media_id FROM media_episode WHERE seen = 1 OR position_ms > 0);
 
+getFavoritesPage:
+SELECT *
+FROM media
+WHERE favorite = 1
+AND (title > :afterTitle OR (title = :afterTitle AND id > :afterId))
+ORDER BY title, id
+LIMIT :limit;
+
+getFavoriteIds:
+SELECT id
+FROM media
+WHERE favorite = 1;
+
+getWatchedNotInLibraryPage:
+SELECT M.*
+FROM media M
+WHERE M.favorite = 0
+AND M.id > :afterId
+AND M.id IN (SELECT media_id FROM media_episode WHERE seen = 1 OR position_ms > 0)
+ORDER BY M.id
+LIMIT :limit;
+
+getWatchedNotInLibraryIds:
+SELECT M.id
+FROM media M
+WHERE M.favorite = 0
+AND M.id IN (SELECT media_id FROM media_episode WHERE seen = 1 OR position_ms > 0);
+
 insert:
 INSERT INTO media(
     kind, source_id, url, title, description, genre, status, thumbnail_url, background_url, year, favorite,

@@ -55,6 +55,9 @@ import mihon.feature.media.discover.AniListCatalogClient
 import mihon.feature.media.discover.CatalogLibrary
 import mihon.feature.media.discover.CatalogMatcher
 import mihon.feature.media.discover.DiscoverPreferences
+import mihon.feature.media.download.MediaCaches
+import mihon.feature.media.download.MediaDownloadPreferences
+import mihon.feature.media.download.MediaDownloads
 import mihon.feature.media.runtime.MediaSourceManager
 import mihon.feature.media.stremio.StremioAddonManager
 import mihon.feature.media.stremio.StremioPreferences
@@ -143,6 +146,9 @@ interface AppGraph : ViewModelGraph {
     val mediaSourceManager: MediaSourceManager
     val mediaRepository: MediaRepository
     val mediaPlaybackLauncher: MediaPlaybackLauncher
+    val mediaDownloads: MediaDownloads
+    val mediaDownloadPreferences: MediaDownloadPreferences
+    val mediaCaches: MediaCaches
     val mediaEpisodeRepository: MediaEpisodeRepository
     val mediaSync: MediaSync
     val mediaTrackingManager: MediaTrackingManager

@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.ui.player.PlaybackSession
 import eu.kanade.tachiyomi.ui.player.PlayerEpisode
 import eu.kanade.tachiyomi.ui.player.PlayerMediaKind
 import eu.kanade.tachiyomi.ui.player.PlayerNotice
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import mihon.feature.media.core.MediaStream
@@ -59,6 +60,9 @@ object MediaPlayback {
 
     /**
      * @param resolve the source's `getVideoSources(episodeUrl, {category})`.
+     * @param downloaded the finished download of an episode, which then plays first and without the network; the
+     *   source's streams become its fallback.
+     * @param fallback more streams once every stream has failed (other add-ons that have the episode).
      * @param chosen a stream picked in the source picker; it is tried first for the start episode.
      * @param onStreamChosen remembers the label and kind the user ends up on for this title.
      * @param onEpisodeWatched runs after the episode is stored as watched (tracker updates).
@@ -84,6 +88,8 @@ object MediaPlayback {
         onNoticeAction: suspend (PlayerNotice) -> Unit = {},
         onNoticeDismiss: (PlayerNotice) -> Unit = {},
         now: () -> Long = System::currentTimeMillis,
+        downloaded: suspend (episodeId: Long) -> MediaStream? = { null },
+        fallback: suspend (episodeUrl: String, category: String?) -> List<MediaStream> = { _, _ -> emptyList() },
     ): PlaybackSession {
         val ordered = MediaLibraryGrouping.ordered(episodes)
         val start = startEpisode(ordered, startEpisodeId) ?: error("No episodes")
@@ -100,10 +106,22 @@ object MediaPlayback {
             episodes = ordered.map { playerEpisode(it) },
             startEpisodeId = start.id.toString(),
             resolve = { episode ->
-                val streams = resolve(urls.getValue(episode.id), category)
                 val first = pinned?.takeIf { episode.id == start.id.toString() }
                 pinned = null
+                val local = downloaded(episode.id.toLong())
+                val streams = if (local != null) listOf(local) else resolve(urls.getValue(episode.id), category)
                 if (first == null) streams else listOf(first) + streams.filterNot { it.url == first.url }
+            },
+            fallback = { episode ->
+                val url = urls.getValue(episode.id)
+                val online = if (downloaded(episode.id.toLong()) !=
+                    null
+                ) {
+                    orEmpty { resolve(url, category) }
+                } else {
+                    emptyList()
+                }
+                online + orEmpty { fallback(url, category) }
             },
             onProgress = { episode, position, duration ->
                 positions[episode.id] = position to duration
@@ -136,5 +154,14 @@ object MediaPlayback {
             onNoticeAction = onNoticeAction,
             onNoticeDismiss = onNoticeDismiss,
         )
+    }
+
+    /** One failing fallback must not hide the other's streams. */
+    private suspend fun orEmpty(block: suspend () -> List<MediaStream>): List<MediaStream> = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        emptyList()
     }
 }

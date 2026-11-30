@@ -63,6 +63,7 @@ fun MoreScreen(
     incognitoMode: Boolean,
     onIncognitoModeChange: (Boolean) -> Unit,
     onClickDownloadQueue: () -> Unit,
+    onClickMediaDownloads: () -> Unit,
     onClickCategories: () -> Unit,
     onClickStats: () -> Unit,
     /** Null in the plain Shiori build, which has no Arena. */
@@ -137,6 +138,15 @@ fun MoreScreen(
                         iconColor = IosColors.Blue,
                         onClick = onClickDownloadQueue,
                     )
+                    if (mediaEnabled) {
+                        GroupedDivider()
+                        GroupedRow(
+                            title = stringResource(MR.strings.media_downloads),
+                            icon = MaterialSymbols.Rounded.SmartDisplay,
+                            iconColor = IosColors.Indigo,
+                            onClick = onClickMediaDownloads,
+                        )
+                    }
                     GroupedDivider()
                     GroupedRow(
                         title = stringResource(MR.strings.categories),

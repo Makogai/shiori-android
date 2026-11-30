@@ -88,7 +88,7 @@ class PlayerActivity : BaseActivity() {
         PlayerViewModel.Factory {
             PlayerViewModel(
                 session = session,
-                engine = ExoEngine(applicationContext, client),
+                engine = ExoEngine(applicationContext, client, graph.mediaDownloads),
                 settings = graph.playerPreferences.snapshot(metered = isMetered()),
                 subtitleFetcher = HttpSubtitleFetcher(applicationContext, client),
                 skipTimes = aniSkip::skipTimes,

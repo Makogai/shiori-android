@@ -16,6 +16,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.preference.PreferenceManager
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.allowRgb565
@@ -55,6 +56,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import logcat.AndroidLogcatLogger
 import logcat.LogPriority
 import logcat.LogcatLogger
@@ -73,6 +75,7 @@ import mihon.feature.media.tracking.MediaTrackingWorker
 import mihon.feature.media.update.MediaUpdateJob
 import mihon.feature.sourcehealth.SourceHealthWorker
 import mihon.telemetry.TelemetryConfig
+import okio.Path.Companion.toOkioPath
 import org.conscrypt.Conscrypt
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.Preference
@@ -192,6 +195,10 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
             }
             .launchIn(scope)
 
+        scope.launch { graph.mediaCaches.trim() }
+        // Picks up the download queue again after the process was gone
+        graph.mediaDownloads.start()
+
         // Media episode updates follow the manga library's schedule, and run only with media on.
         merge(
             graph.mediaPreferences.enabled.changes(),
@@ -268,6 +275,14 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                 add(InstalledSourceIconKeyer())
                 // Interceptor
                 add(CoverRequestInterceptor())
+            }
+
+            val mediaCaches = graph.mediaCaches
+            diskCache {
+                DiskCache.Builder()
+                    .directory(mediaCaches.imageDir.toOkioPath())
+                    .maxSizeBytes(mediaCaches.imageCacheBytes())
+                    .build()
             }
 
             memoryCache(

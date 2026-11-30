@@ -27,10 +27,12 @@ import eu.kanade.presentation.components.AdaptiveSheet
 import eu.kanade.tachiyomi.BuildConfig
 import mihon.app.di.appGraph
 import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.Autorenew
 import mihon.icons.materialsymbols.rounded.Bedtime
 import mihon.icons.materialsymbols.rounded.Book
 import mihon.icons.materialsymbols.rounded.CalendarMonth
 import mihon.icons.materialsymbols.rounded.Code
+import mihon.icons.materialsymbols.rounded.Download
 import mihon.icons.materialsymbols.rounded.Explore
 import mihon.icons.materialsymbols.rounded.Favorite
 import mihon.icons.materialsymbols.rounded.Info
@@ -45,6 +47,7 @@ import mihon.icons.materialsymbols.rounded.RocketLaunch
 import mihon.icons.materialsymbols.rounded.Schedule
 import mihon.icons.materialsymbols.rounded.Share
 import mihon.icons.materialsymbols.rounded.SmartDisplay
+import mihon.icons.materialsymbols.rounded.Storage
 import mihon.icons.materialsymbols.rounded.Subtitles
 import mihon.icons.materialsymbols.rounded.Verified
 import tachiyomi.core.common.preference.Preference
@@ -322,6 +325,26 @@ private val notesByVersion: List<Pair<Int, List<Highlight>>> = listOf(
             Color(0xFFFF2D55),
             MR.strings.whats_new_56_player_title,
             MR.strings.whats_new_56_player,
+        ),
+    ),
+    57 to listOf(
+        Highlight(
+            MaterialSymbols.Rounded.Download,
+            Color(0xFF007AFF),
+            MR.strings.whats_new_57_downloads_title,
+            MR.strings.whats_new_57_downloads,
+        ),
+        Highlight(
+            MaterialSymbols.Rounded.Autorenew,
+            Color(0xFFFF9500),
+            MR.strings.whats_new_57_failover_title,
+            MR.strings.whats_new_57_failover,
+        ),
+        Highlight(
+            MaterialSymbols.Rounded.Storage,
+            Color(0xFF34C759),
+            MR.strings.whats_new_57_storage_title,
+            MR.strings.whats_new_57_storage,
         ),
     ),
 )

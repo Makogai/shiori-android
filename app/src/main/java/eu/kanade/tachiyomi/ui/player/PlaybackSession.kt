@@ -33,7 +33,9 @@ data class PlayerEpisode(
  * themselves. Nothing here is written when [incognito] is set.
  *
  * - [resolve] returns the streams for an episode (the source's `getVideoSources`). It is called again for a sub/dub
- *   switch and for "Try again", since stream URLs often expire.
+ *   switch and for "Try again", since stream URLs often expire. A downloaded episode returns only its local copy.
+ * - [fallback] is asked once per load when every stream of [resolve] has failed: other add-ons or sources that have
+ *   the episode, or the online streams of a downloaded one.
  * - [onProgress] gets throttled position writes (every 10 s while playing, and on pause, seek, stop, PiP change,
  *   episode change and the watched threshold).
  * - [onWatched] fires once per episode when [mihon.feature.media.core.WatchProgressPolicy.isWatched] first holds.
@@ -54,6 +56,7 @@ class PlaybackSession(
     val episodes: List<PlayerEpisode>,
     val startEpisodeId: String,
     val resolve: suspend (PlayerEpisode) -> List<MediaStream>,
+    val fallback: (suspend (PlayerEpisode) -> List<MediaStream>)? = null,
     val onProgress: suspend (episode: PlayerEpisode, positionMs: Long, durationMs: Long) -> Unit = { _, _, _ -> },
     val onWatched: suspend (PlayerEpisode) -> Unit = {},
     val onHistory: suspend (PlayerEpisode) -> Unit = {},

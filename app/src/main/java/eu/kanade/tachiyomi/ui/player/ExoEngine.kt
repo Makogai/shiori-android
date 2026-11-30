@@ -15,6 +15,9 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.cache.Cache
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheKeyFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
@@ -33,6 +36,7 @@ import okhttp3.OkHttpClient
 class ExoEngine(
     private val context: Context,
     private val client: OkHttpClient,
+    private val offline: OfflineMedia? = null,
 ) : PlayerEngine {
 
     val player: ExoPlayer = ExoPlayer.Builder(context)
@@ -117,8 +121,20 @@ class ExoEngine(
 
     override fun load(stream: MediaStream, startPositionMs: Long) {
         readySent = false
-        val factory = streamDataSourceFactory(context, client, stream)
-        val item = MediaItem.Builder()
+        val online = streamDataSourceFactory(context, client, stream)
+        val downloadId = stream.downloadId
+        val downloaded = downloadId?.let { id -> offline?.mediaItem(id) }
+        // A downloaded copy is read from the download cache; the network is only the fallback for a missing piece.
+        val factory = if (downloaded != null && offline != null && downloadId != null) {
+            CacheDataSource.Factory()
+                .setCache(offline.cache)
+                .setCacheKeyFactory(OfflineMedia.cacheKeys(downloadId))
+                .setUpstreamDataSourceFactory(online)
+                .setCacheWriteDataSinkFactory(null)
+        } else {
+            online
+        }
+        val item = downloaded?.buildUpon()?.setMediaMetadata(metadata)?.build() ?: MediaItem.Builder()
             .setUri(stream.url)
             .setMediaMetadata(metadata)
             .apply {
@@ -277,5 +293,22 @@ class ExoEngine(
             http != null -> "HTTP ${http.responseCode}"
             else -> error.errorCodeName
         }
+    }
+}
+
+/** Downloaded episodes as the player opens them: the download cache, and each download's item (URL, stream keys). */
+@OptIn(UnstableApi::class)
+interface OfflineMedia {
+    val cache: Cache
+
+    fun mediaItem(downloadId: String): MediaItem?
+
+    companion object {
+        /**
+         * Cache keys of one download. Each download keeps its own copy, so deleting one never takes pieces another
+         * download (or another attempt) shares by URL.
+         */
+        fun cacheKeys(downloadId: String): CacheKeyFactory =
+            CacheKeyFactory { spec -> "$downloadId|${CacheKeyFactory.DEFAULT.buildCacheKey(spec)}" }
     }
 }

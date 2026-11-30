@@ -8,6 +8,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.setMain
 import mihon.feature.media.core.MediaStream
+import mihon.feature.media.core.MirrorHealth
 import mihon.feature.media.core.SkipMode
 import mihon.feature.media.core.SkipModes
 import mihon.feature.media.core.SkipSegment
@@ -66,6 +67,9 @@ class PlayerViewModelTest {
         onSubtitleChosen: (String) -> Unit = {},
         openSubtitles: List<SubtitleRef> = emptyList(),
         subtitleFile: ByteArray = ByteArray(0),
+        fallback: (suspend (PlayerEpisode) -> List<MediaStream>)? = null,
+        mirrors: MirrorHealth = MirrorHealth(),
+        rememberedLabel: String? = null,
     ): PlayerViewModel {
         val session = PlaybackSession(
             mediaId = "m",
@@ -80,6 +84,8 @@ class PlayerViewModelTest {
             malId = malId,
             imdbId = imdbId,
             rememberedSubtitle = rememberedSubtitle,
+            fallback = fallback,
+            rememberedLabel = rememberedLabel,
         )
         return PlayerViewModel(
             session = session,
@@ -89,6 +95,7 @@ class PlayerViewModelTest {
             skipTimes = { _, _, _ -> skips },
             openSubtitles = { _, _, _, _ -> openSubtitles },
             clock = { dispatcher.scheduler.currentTime },
+            mirrors = mirrors,
         ).also { viewModels += it }
     }
 
@@ -554,6 +561,100 @@ class PlayerViewModelTest {
         assertNull(vm.state.value.subtitleSync)
         assertEquals(2_000L, vm.state.value.subtitleDelayMs)
         assertEquals(1.0, vm.state.value.subtitleSkew)
+    }
+
+    private fun hosted(label: String, host: String, quality: String = "1080p", downloadId: String? = null) =
+        MediaStream(url = "https://$host/$label.m3u8", quality = quality, label = label, downloadId = downloadId)
+
+    @Test
+    fun `every stream failing asks the fallback once, then dead-ends`() {
+        var asked = 0
+        val vm = viewModel(
+            resolve = { listOf(hosted("A", "one.example")) },
+            fallback = {
+                asked++
+                listOf(hosted("A", "one.example"), hosted("B", "two.example"))
+            },
+        )
+        scope.runCurrent()
+        engine.emit(EngineEvent.Error("HTTP 403"))
+        assertEquals(PlayerPhase.RESOLVING, vm.state.value.phase)
+        scope.runCurrent()
+        assertEquals(listOf("A", "B"), engine.loaded.map { it.first.label })
+        assertTrue(vm.state.value.toast is PlayerToast.TryingNext)
+
+        engine.emit(EngineEvent.Error("HTTP 404"))
+        scope.runCurrent()
+        assertEquals(PlayerPhase.FAILED, vm.state.value.phase)
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun `a downloaded copy plays first and the online streams are its fallback`() {
+        viewModel(
+            resolve = { listOf(hosted("Online", "cdn.example"), hosted("Saved", "cdn.example", "480p", "media-1")) },
+        )
+        scope.runCurrent()
+        assertEquals("Saved", engine.loaded.single().first.label)
+    }
+
+    @Test
+    fun `the remembered stream goes first and dead mirrors last`() {
+        val mirrors = MirrorHealth().apply {
+            failed("https://dead.example/x")
+            failed("https://dead.example/y")
+        }
+        viewModel(
+            resolve = {
+                listOf(hosted("A", "dead.example"), hosted("B", "ok.example"), hosted("C", "ok.example", "720p"))
+            },
+            mirrors = mirrors,
+            rememberedLabel = "C",
+        )
+        scope.runCurrent()
+        engine.emit(EngineEvent.Error("HTTP 403"))
+        engine.emit(EngineEvent.Error("HTTP 403"))
+        assertEquals(listOf("C", "B", "A"), engine.loaded.map { it.first.label })
+    }
+
+    @Test
+    fun `a stream that stalls mid-play moves on from where it stopped`() {
+        viewModel()
+        scope.runCurrent()
+        engine.ready()
+        engine.positionMs = 600_000
+        engine.emit(EngineEvent.Buffering(true))
+        advance(PlayerViewModel.STALL_TIMEOUT_MS - 1_000)
+        assertEquals(1, engine.loaded.size)
+        advance(2_000)
+        assertEquals("B", engine.loaded.last().first.label)
+        assertEquals(600_000L, engine.loaded.last().second)
+    }
+
+    @Test
+    fun `buffering that recovers does not fail over`() {
+        viewModel()
+        scope.runCurrent()
+        engine.ready()
+        engine.emit(EngineEvent.Buffering(true))
+        advance(5_000)
+        engine.emit(EngineEvent.Buffering(false))
+        advance(PlayerViewModel.STALL_TIMEOUT_MS * 2)
+        assertEquals(1, engine.loaded.size)
+    }
+
+    @Test
+    fun `a resolve that times out asks the fallback`() {
+        viewModel(
+            resolve = {
+                kotlinx.coroutines.delay(PlayerViewModel.RESOLVE_TIMEOUT_MS * 2)
+                emptyList()
+            },
+            fallback = { listOf(hosted("Addon", "addon.example")) },
+        )
+        advance(PlayerViewModel.RESOLVE_TIMEOUT_MS + 1)
+        scope.runCurrent()
+        assertEquals("Addon", engine.loaded.single().first.label)
     }
 
     private class FakeEngine : PlayerEngine {

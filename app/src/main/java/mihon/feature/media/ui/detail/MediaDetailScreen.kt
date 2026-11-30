@@ -208,7 +208,7 @@ class MediaDetailScreen(
             }
         }
 
-        val downloadsSoon = stringResource(MR.strings.media_downloads_soon)
+        val downloads by viewModel.downloads.collectAsStateWithLifecycle()
         val pageTitle = state.detail?.item?.title?.ifBlank { null } ?: state.media?.title ?: title.orEmpty()
         val openUrl: (String) -> Unit = { link ->
             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, link.toUri())) }
@@ -292,11 +292,13 @@ class MediaDetailScreen(
                             onPicker = { pickerFor = it },
                             onWatched = viewModel::setWatched,
                             onPrevious = viewModel::markPreviousWatched,
-                            onDownload = { scope.launch { snackbar.showSnackbar(downloadsSoon) } },
+                            onDownload = viewModel::download,
+                            onDownloadAction = viewModel::downloadAction,
                         ),
                         searchOpen = searchOpen,
                         selectedTab = selectedTab,
                         onSelectTab = { selectedTab = it.name },
+                        downloads = downloads,
                     )
                 }
                 if (state.detail == null) {

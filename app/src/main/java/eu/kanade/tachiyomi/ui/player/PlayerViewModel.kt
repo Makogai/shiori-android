@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,17 +14,20 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import logcat.LogPriority
 import mihon.feature.media.core.CueIndex
 import mihon.feature.media.core.EmbeddedCueTimeline
 import mihon.feature.media.core.EpisodeCandidate
 import mihon.feature.media.core.MediaLanguage
 import mihon.feature.media.core.MediaStream
+import mihon.feature.media.core.MirrorHealth
 import mihon.feature.media.core.NextEpisodeRule
 import mihon.feature.media.core.SkipLogic
 import mihon.feature.media.core.SkipMode
 import mihon.feature.media.core.SkipSegment
 import mihon.feature.media.core.SkipType
+import mihon.feature.media.core.StreamFailover
 import mihon.feature.media.core.StreamKind
 import mihon.feature.media.core.StreamPreferences
 import mihon.feature.media.core.StreamRanker
@@ -60,6 +64,7 @@ class PlayerViewModel(
         file: VideoFileHints?,
     ) -> List<SubtitleRef> = { _, _, _, _ -> emptyList() },
     private val clock: () -> Long = System::currentTimeMillis,
+    private val mirrors: MirrorHealth = MirrorHealth.shared,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -103,6 +108,9 @@ class PlayerViewModel(
     private var playedThisEpisode = false
     private var ranked: List<MediaStream> = emptyList()
     private val tried = mutableSetOf<String>()
+
+    /** Whether [PlaybackSession.fallback] was already asked for this load. */
+    private var fallbackAsked = false
     private var kind: StreamKind? = session.preferredKind
     private var pickedLabel: String? = session.rememberedLabel
 
@@ -155,6 +163,8 @@ class PlayerViewModel(
 
     private var resolveJob: Job? = null
     private var watchdogJob: Job? = null
+    private var stallJob: Job? = null
+    private var fallbackJob: Job? = null
     private var resumeJob: Job? = null
     private var upNextJob: Job? = null
     private var subtitleJob: Job? = null
@@ -459,6 +469,7 @@ class PlayerViewModel(
         }
         episode = target
         resolveJob?.cancel()
+        fallbackJob?.cancel()
         upNextJob?.cancel()
         cancelLoadJobs()
         loadGeneration++
@@ -488,35 +499,48 @@ class PlayerViewModel(
                 clock() - it.atMs < PREFETCH_TTL_MS
         }
         prefetched = null
+        fallbackAsked = false
+        ranked = emptyList()
+        tried.clear()
         resolveJob = viewModelScope.launch {
             val streams = try {
-                cached?.streams ?: session.resolve(target)
+                cached?.streams ?: withTimeout(RESOLVE_TIMEOUT_MS) { session.resolve(target) }
+            } catch (e: TimeoutCancellationException) {
+                logcat(LogPriority.WARN, e) { "Player: resolving ${target.id} timed out" }
+                return@launch askFallback(TIMED_OUT, keepPositionMs ?: resumeTarget(target))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 logcat(LogPriority.WARN, e) { "Player: resolving ${target.id} failed" }
-                return@launch fail(e.message ?: e::class.simpleName.orEmpty())
+                val reason = e.message ?: e::class.simpleName.orEmpty()
+                return@launch askFallback(reason, keepPositionMs ?: resumeTarget(target))
             }
-            ranked = StreamRanker.rank(
-                streams,
-                StreamPreferences(
-                    kind = kind,
-                    rememberedLabel = pickedLabel,
-                    quality = settings.defaultQuality,
-                    bingeGroup = bingeGroup,
-                    supportsMkv = engine.supportsMkv,
-                ),
-            ).filter { it.supported }.map { it.stream }
+            ranked = order(streams)
             tried.clear()
             val kinds = streams.map { it.kind }.filter { it != StreamKind.UNKNOWN }.distinct()
             if (kind != null && kind !in kinds && kinds.isNotEmpty() && sameEpisode) toast(PlayerToast.NoOtherKind)
             _state.update {
                 it.copy(streams = ranked, triedStreams = emptySet(), availableKinds = kinds)
             }
-            val first = ranked.firstOrNull() ?: return@launch fail(NO_STREAMS)
             val start = keepPositionMs ?: resumeTarget(target)
+            val first = ranked.firstOrNull() ?: return@launch askFallback(NO_STREAMS, start)
             playStream(first, start)
         }
+    }
+
+    /** Ranked for this title, then put in failover order: downloads, the remembered stream, dead mirrors last. */
+    private fun order(streams: List<MediaStream>): List<MediaStream> {
+        val ranked = StreamRanker.rank(
+            streams,
+            StreamPreferences(
+                kind = kind,
+                rememberedLabel = pickedLabel,
+                quality = settings.defaultQuality,
+                bingeGroup = bingeGroup,
+                supportsMkv = engine.supportsMkv,
+            ),
+        ).filter { it.supported }.map { it.stream }
+        return StreamFailover.order(ranked, pickedLabel) { mirrors.isDead(it.url) }
     }
 
     private fun resumeTarget(target: PlayerEpisode): Long {
@@ -602,16 +626,43 @@ class PlayerViewModel(
 
     private fun failover(reason: String) {
         val resumeAt = if (readyThisLoad) engine.position().positionMs else loadStartMs
-        val next = ranked.firstOrNull { it.url !in tried }
-        if (next == null) {
-            fail(reason)
-            return
-        }
+        _state.value.activeStream?.takeIf { it.downloadId == null }?.let { mirrors.failed(it.url) }
+        val next = StreamFailover.next(ranked, tried) ?: return askFallback(reason, resumeAt)
         logcat(LogPriority.INFO) {
             "Player: ${_state.value.activeStream?.label} failed ($reason), trying ${next.label}"
         }
         toast(PlayerToast.TryingNext(next.label ?: next.quality ?: ""))
         playStream(next, resumeAt)
+    }
+
+    /** Every stream failed: once per load, asks the session for other add-ons or sources before dead-ending. */
+    private fun askFallback(reason: String, resumeAt: Long) {
+        val fallback = session.fallback
+        if (fallbackAsked || fallback == null) return fail(reason)
+        fallbackAsked = true
+        cancelLoadJobs()
+        engine.stop()
+        _state.update { it.copy(phase = PlayerPhase.RESOLVING) }
+        val target = episode
+        fallbackJob?.cancel()
+        fallbackJob = viewModelScope.launch {
+            val extra = try {
+                withTimeout(RESOLVE_TIMEOUT_MS) { fallback(target) }
+            } catch (_: TimeoutCancellationException) {
+                emptyList()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN, e) { "Player: fallback for ${target.id} failed" }
+                emptyList()
+            }
+            if (target.id != episode.id) return@launch
+            ranked = StreamFailover.merge(ranked, order(extra))
+            _state.update { it.copy(streams = ranked) }
+            val next = StreamFailover.next(ranked, tried) ?: return@launch fail(reason)
+            toast(PlayerToast.TryingNext(next.label ?: next.quality ?: ""))
+            playStream(next, resumeAt)
+        }
     }
 
     private fun fail(reason: String) {
@@ -624,9 +675,20 @@ class PlayerViewModel(
 
     private fun cancelLoadJobs() {
         watchdogJob?.cancel()
+        stallJob?.cancel()
         resumeJob?.cancel()
         subtitleJob?.cancel()
         cancelSubtitleSync()
+    }
+
+    /** A stream that buffers for [STALL_TIMEOUT_MS] mid-play has a dead mirror: move on from where it stopped. */
+    private fun watchStall() {
+        if (stallJob?.isActive == true) return
+        val generation = loadGeneration
+        stallJob = viewModelScope.launch {
+            delay(STALL_TIMEOUT_MS)
+            if (generation == loadGeneration && _state.value.phase == PlayerPhase.BUFFERING) failover(STALLED)
+        }
     }
 
     private fun currentPositionForSwitch(): Long =
@@ -642,6 +704,7 @@ class PlayerViewModel(
                 readyThisLoad = true
                 playedThisEpisode = true
                 watchdogJob?.cancel()
+                _state.value.activeStream?.let { mirrors.played(it.url) }
                 _state.update {
                     it.copy(phase = if (engine.isPlaying()) PlayerPhase.PLAYING else PlayerPhase.PAUSED)
                 }
@@ -658,7 +721,11 @@ class PlayerViewModel(
                 val phase = _state.value.phase
                 if (event.buffering && phase != PlayerPhase.ENDED) {
                     _state.update { it.copy(phase = PlayerPhase.BUFFERING) }
-                } else if (!event.buffering && phase == PlayerPhase.BUFFERING) {
+                    watchStall()
+                } else if (!event.buffering) {
+                    stallJob?.cancel()
+                }
+                if (!event.buffering && phase == PlayerPhase.BUFFERING) {
                     _state.update {
                         it.copy(phase = if (engine.isPlaying()) PlayerPhase.PLAYING else PlayerPhase.PAUSED)
                     }
@@ -1132,6 +1199,8 @@ class PlayerViewModel(
 
         /** A stream that isn't ready by then is treated as dead and the next one is tried. */
         const val START_TIMEOUT_MS = 20_000L
+        const val STALL_TIMEOUT_MS = 20_000L
+        const val RESOLVE_TIMEOUT_MS = 45_000L
         const val RESUME_VERIFY_TRIES = 16
         const val RESUME_VERIFY_INTERVAL_MS = 750L
         const val RESUME_TOLERANCE_MS = 8_000L
@@ -1152,5 +1221,6 @@ class PlayerViewModel(
 
         const val NO_STREAMS = "No streams"
         const val TIMED_OUT = "Timed out"
+        const val STALLED = "Stalled"
     }
 }

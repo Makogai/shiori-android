@@ -45,13 +45,15 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.components.DropdownMenu
 import kotlinx.coroutines.launch
+import mihon.feature.media.download.DownloadAction
+import mihon.feature.media.download.MediaDownloadItem
+import mihon.feature.media.download.ui.DownloadButton
 import mihon.feature.media.ui.MediaStill
 import mihon.feature.media.ui.library.episodeLabel
 import mihon.feature.media.ui.library.remainingText
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Check
 import mihon.icons.materialsymbols.rounded.DoneAll
-import mihon.icons.materialsymbols.rounded.Download
 import mihon.icons.materialsymbols.rounded.RemoveDone
 import mihon.icons.materialsymbols.rounded.Tune
 import mihon.icons.materialsymbols.roundedfilled.CheckCircle
@@ -80,6 +82,8 @@ fun EpisodeRowItem(
     onWatched: (Boolean) -> Unit,
     onPrevious: () -> Unit,
     onDownload: () -> Unit,
+    download: MediaDownloadItem?,
+    onDownloadAction: (DownloadAction) -> Unit,
     showAirDate: Boolean,
     showRating: Boolean,
 ) {
@@ -209,23 +213,7 @@ fun EpisodeRowItem(
                     }
                 }
             }
-            val downloadLabel = stringResource(MR.strings.media_download_episode)
-            Box(
-                modifier = Modifier
-                    .padding(start = 4.dp)
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClickLabel = downloadLabel, onClick = onDownload)
-                    .semantics { contentDescription = downloadLabel },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    MaterialSymbols.Rounded.Download,
-                    null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                    modifier = Modifier.size(22.dp),
-                )
-            }
+            DownloadButton(download, onDownload, onDownloadAction, Modifier.padding(start = 4.dp))
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(
                     text = { Text(markLabel) },

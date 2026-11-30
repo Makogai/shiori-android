@@ -98,6 +98,8 @@ data class MediaStream(
     val detail: String? = null,
     /** Streams of one release group: the next episode prefers the group the user is watching. */
     val bingeGroup: String? = null,
+    /** Set on a downloaded copy: the player reads it from the download cache instead of the network. */
+    val downloadId: String? = null,
 )
 
 /** A stream's file name, size and OpenSubtitles hash, when its source knows them. */

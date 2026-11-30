@@ -71,6 +71,11 @@ object SettingsMediaScreen : SearchableSettings {
                         onClick = { navigator.push(SettingsWatchingScreen) },
                     ),
                     Preference.PreferenceItem.TextPreference(
+                        title = stringResource(MR.strings.pref_media_downloads_storage),
+                        subtitle = stringResource(MR.strings.pref_media_downloads_storage_summary),
+                        onClick = { navigator.push(SettingsMediaDownloadsScreen) },
+                    ),
+                    Preference.PreferenceItem.TextPreference(
                         title = stringResource(MR.strings.pref_media_sources),
                         onClick = { navigator.push(MediaExtensionsScreen()) },
                     ),

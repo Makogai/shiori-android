@@ -18,6 +18,20 @@ interface MediaRepository {
     /** Entries outside the library that still have a seen or started episode. */
     suspend fun getWatchedNotInLibrary(): List<Media>
 
+    /** One page of [getFavorites], in its order (title, then id), after the entry ([afterTitle], [afterId]). */
+    suspend fun getFavoritesPage(afterTitle: String, afterId: Long, limit: Long): List<Media> =
+        getFavorites().sortedWith(compareBy({ it.title }, { it.id }))
+            .filter { it.title > afterTitle || (it.title == afterTitle && it.id > afterId) }
+            .take(limit.toInt())
+
+    suspend fun getFavoriteIds(): List<Long> = getFavorites().map { it.id }
+
+    /** One page of [getWatchedNotInLibrary] by id, after [afterId]. */
+    suspend fun getWatchedNotInLibraryPage(afterId: Long, limit: Long): List<Media> =
+        getWatchedNotInLibrary().sortedBy { it.id }.filter { it.id > afterId }.take(limit.toInt())
+
+    suspend fun getWatchedNotInLibraryIds(): List<Long> = getWatchedNotInLibrary().map { it.id }
+
     /** @return the new id. */
     suspend fun insert(media: Media): Long
 

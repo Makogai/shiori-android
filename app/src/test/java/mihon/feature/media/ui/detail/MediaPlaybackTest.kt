@@ -53,6 +53,58 @@ class MediaPlaybackTest {
     private val episodes = listOf(episode(13, 3.0), episode(11, 1.0, seen = true), episode(12, 2.0, position = 300_000))
 
     @Test
+    fun `a downloaded episode plays its copy without asking the source, which becomes the fallback`() = runBlocking {
+        var resolved = 0
+        val saved = MediaStream("https://cdn.example/12.m3u8", label = "HD-1", downloadId = "media-episode-12")
+        val online = MediaStream("https://cdn.example/fresh.m3u8", label = "HD-1")
+        val addon = MediaStream("https://addon.example/12.mp4", label = "Add-on")
+        val session = MediaPlayback.session(
+            media = media,
+            episodes = episodes,
+            startEpisodeId = 12,
+            repository = FakeEpisodes(),
+            resolve = { _, _ ->
+                resolved++
+                listOf(online)
+            },
+            category = null,
+            rememberedLabel = null,
+            malId = null,
+            incognito = false,
+            downloaded = { id -> saved.takeIf { id == 12L } },
+            fallback = { _, _ -> listOf(addon) },
+        )
+        val start = session.episodes.first { it.id == "12" }
+        session.resolve(start) shouldBe listOf(saved)
+        resolved shouldBe 0
+        checkNotNull(session.fallback)(start) shouldBe listOf(online, addon)
+
+        val other = session.episodes.first { it.id == "13" }
+        session.resolve(other) shouldBe listOf(online)
+        // Not downloaded: the source's streams were already tried, only the add-ons are new.
+        checkNotNull(session.fallback)(other) shouldBe listOf(addon)
+    }
+
+    @Test
+    fun `a failing source still leaves the add-on fallback`() = runBlocking {
+        val addon = MediaStream("https://addon.example/12.mp4", label = "Add-on")
+        val session = MediaPlayback.session(
+            media = media,
+            episodes = episodes,
+            startEpisodeId = 12,
+            repository = FakeEpisodes(),
+            resolve = { _, _ -> throw java.io.IOException("offline") },
+            category = null,
+            rememberedLabel = null,
+            malId = null,
+            incognito = false,
+            downloaded = { MediaStream("https://cdn.example/12.m3u8", downloadId = "d") },
+            fallback = { _, _ -> listOf(addon) },
+        )
+        checkNotNull(session.fallback)(session.episodes.first { it.id == "12" }) shouldBe listOf(addon)
+    }
+
+    @Test
     fun `episodes map to the player in watching order and start where the user left off`() {
         val repo = FakeEpisodes()
         val session = MediaPlayback.session(
