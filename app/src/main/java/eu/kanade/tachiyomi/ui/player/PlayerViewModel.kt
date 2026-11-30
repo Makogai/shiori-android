@@ -31,6 +31,7 @@ import mihon.feature.media.core.StreamFailover
 import mihon.feature.media.core.StreamKind
 import mihon.feature.media.core.StreamPreferences
 import mihon.feature.media.core.StreamRanker
+import mihon.feature.media.core.SubDubChoice
 import mihon.feature.media.core.SubtitleCue
 import mihon.feature.media.core.SubtitleParser
 import mihon.feature.media.core.SubtitleRef
@@ -193,16 +194,28 @@ class PlayerViewModel(
     }
 
     fun togglePlay() {
-        if (_state.value.isPlaying) pause() else play()
+        val state = _state.value
+        val waiting = state.phase == PlayerPhase.RESOLVING || state.phase == PlayerPhase.LOADING
+        if (state.isPlaying || (state.playRequested && waiting)) pause() else play()
     }
 
     fun play() {
         if (_state.value.phase == PlayerPhase.FAILED) return retry()
+        _state.update { it.copy(playRequested = true) }
         engine.play()
     }
 
-    /** The engine's pause event writes the progress. */
-    fun pause() = engine.pause()
+    /** The engine's pause event writes the progress. Play shows from now on, whatever the engine still loads. */
+    fun pause() {
+        _state.update {
+            it.copy(
+                playRequested = false,
+                phase = if (it.phase == PlayerPhase.BUFFERING) PlayerPhase.PAUSED else it.phase,
+            )
+        }
+        stallJob?.cancel()
+        engine.pause()
+    }
 
     fun seekTo(positionMs: Long) {
         val duration = engine.position().durationMs
@@ -371,11 +384,101 @@ class PlayerViewModel(
         playStream(stream, currentPositionForSwitch())
     }
 
-    /** Sub/dub switch: asks the source again (URLs expire) and continues at the current position. */
+    /**
+     * Sub/dub switch: the title remembers it; a stream with both audio tracks changes track in place; otherwise the
+     * source is asked again in the new kind (URLs expire) and playback continues at the current position.
+     */
     fun switchKind(newKind: StreamKind) {
-        if (newKind == kind) return
+        if (newKind == currentKind()) return
         kind = newKind
+        if (newKind == StreamKind.SUB || newKind == StreamKind.DUB) {
+            session.onKindChosen(newKind)
+            // A remembered audio language of the other kind would undo the switch on the next episode.
+            rememberedAudio = null
+            session.onAudioChosen("")
+        }
+        if (audioOffersBoth()) {
+            SubDubChoice.audioTrack(audioCandidates(), newKind, dubLanguages())?.let(::selectAudioQuietly)
+            subtitlesOff = false
+            subtitleChoice = null
+            userPickedSubtitle = false
+            autoPickSubtitle()
+            _state.update { it.copy(kind = currentKind()) }
+            return
+        }
         open(episode, keepPositionMs = currentPositionForSwitch())
+    }
+
+    /** What plays now: the selected audio of a stream with both, else the stream's kind, else the choice. */
+    private fun currentKind(): StreamKind? {
+        val state = _state.value
+        if (audioOffersBoth()) {
+            val track = audioCandidates().firstOrNull { it.id == state.selectedAudio }
+            track?.let(SubDubChoice::kindOf)?.let { return it }
+        }
+        val stream = state.activeStream
+        if (stream != null && !SubDubChoice.isMultiAudio(stream)) {
+            val effective = SubDubChoice.effectiveKind(stream)
+            if (effective != StreamKind.UNKNOWN) return effective
+        }
+        return kind
+    }
+
+    private fun audioCandidates(): List<SubDubChoice.AudioTrack> =
+        _state.value.audioTracks.map { SubDubChoice.AudioTrack(it.id, it.language, it.label) }
+
+    /** The loaded anime stream has the original audio and a dub: the quick switch changes track, not stream. */
+    private fun audioOffersBoth(): Boolean =
+        session.kind == PlayerMediaKind.ANIME && SubDubChoice.tracksOfferBoth(audioCandidates())
+
+    /** Dub languages in order: the preferred subtitle languages (what the viewer reads), then English. */
+    private fun dubLanguages(): List<String> =
+        settings.preferredSubtitleLanguages.filterNot { MediaLanguage.matches(it, "ja") } + "en"
+
+    private fun selectAudioQuietly(id: String) {
+        if (id == _state.value.selectedAudio) return
+        engine.selectAudio(id)
+        _state.update { it.copy(selectedAudio = id) }
+    }
+
+    /** The kinds the episode offers for the switch: the streams', both when the source or the stream has both. */
+    private fun availableKinds(streams: List<MediaStream>): List<StreamKind> {
+        var kinds = SubDubChoice.offeredKinds(streams)
+        if (session.offersSubAndDub || audioOffersBoth()) kinds = listOf(StreamKind.SUB, StreamKind.DUB)
+        if (streams.any { it.kind == StreamKind.RAW }) kinds = kinds + StreamKind.RAW
+        return kinds
+    }
+
+    /**
+     * The streams for [target] in the chosen kind. When the source has none of that kind (or fails on it), the other
+     * kind's come back with that kind, for the "Dub not available for this episode, playing Sub" toast.
+     */
+    private suspend fun resolveStreams(target: PlayerEpisode): Pair<List<MediaStream>, StreamKind?> {
+        val byKind = session.resolveKind ?: return session.resolve(target) to null
+        val wanted = kind
+        if (wanted != StreamKind.SUB && wanted != StreamKind.DUB) return byKind(target, wanted) to null
+        var firstError: Exception? = null
+        try {
+            val list = byKind(target, wanted)
+            if (list.isNotEmpty()) return list to null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            firstError = e
+        }
+        val other = if (wanted == StreamKind.DUB) StreamKind.SUB else StreamKind.DUB
+        val list = try {
+            byKind(target, other)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (list.isEmpty()) {
+            firstError?.let { throw it }
+            return emptyList<MediaStream>() to null
+        }
+        return list to other
     }
 
     fun playEpisode(target: PlayerEpisode) {
@@ -468,6 +571,7 @@ class PlayerViewModel(
             prefetchStartedFor = null
         }
         episode = target
+        if (!sameEpisode) _state.update { it.copy(playRequested = true) }
         resolveJob?.cancel()
         fallbackJob?.cancel()
         upNextJob?.cancel()
@@ -503,8 +607,11 @@ class PlayerViewModel(
         ranked = emptyList()
         tried.clear()
         resolveJob = viewModelScope.launch {
+            var fellBackTo: StreamKind? = null
             val streams = try {
-                cached?.streams ?: withTimeout(RESOLVE_TIMEOUT_MS) { session.resolve(target) }
+                cached?.streams ?: withTimeout(RESOLVE_TIMEOUT_MS) {
+                    resolveStreams(target).also { fellBackTo = it.second }.first
+                }
             } catch (e: TimeoutCancellationException) {
                 logcat(LogPriority.WARN, e) { "Player: resolving ${target.id} timed out" }
                 return@launch askFallback(TIMED_OUT, keepPositionMs ?: resumeTarget(target))
@@ -517,13 +624,17 @@ class PlayerViewModel(
             }
             ranked = order(streams)
             tried.clear()
-            val kinds = streams.map { it.kind }.filter { it != StreamKind.UNKNOWN }.distinct()
-            if (kind != null && kind !in kinds && kinds.isNotEmpty() && sameEpisode) toast(PlayerToast.NoOtherKind)
             _state.update {
-                it.copy(streams = ranked, triedStreams = emptySet(), availableKinds = kinds)
+                it.copy(streams = ranked, triedStreams = emptySet(), availableKinds = availableKinds(ranked))
             }
             val start = keepPositionMs ?: resumeTarget(target)
             val first = ranked.firstOrNull() ?: return@launch askFallback(NO_STREAMS, start)
+            val wanted = kind
+            val playing = fellBackTo
+                ?: SubDubChoice.fallbackKind(wanted, first).takeIf { session.kind == PlayerMediaKind.ANIME }
+            if (wanted != null && playing != null) {
+                toast(if (sameEpisode) PlayerToast.NoOtherKind else PlayerToast.KindFallback(wanted, playing))
+            }
             playStream(first, start)
         }
     }
@@ -540,7 +651,7 @@ class PlayerViewModel(
                 supportsMkv = engine.supportsMkv,
             ),
         ).filter { it.supported }.map { it.stream }
-        return StreamFailover.order(ranked, pickedLabel) { mirrors.isDead(it.url) }
+        return StreamFailover.order(ranked, pickedLabel, kind) { mirrors.isDead(it.url) }
     }
 
     private fun resumeTarget(target: PlayerEpisode): Long {
@@ -576,7 +687,8 @@ class PlayerViewModel(
         _state.update {
             it.copy(
                 activeStream = stream,
-                kind = stream.kind.takeIf { kind -> kind != StreamKind.UNKNOWN } ?: it.kind,
+                kind = SubDubChoice.effectiveKind(stream)
+                    .takeIf { kind -> kind != StreamKind.UNKNOWN && !SubDubChoice.isMultiAudio(stream) } ?: kind,
                 triedStreams = tried.toSet(),
                 phase = PlayerPhase.LOADING,
                 qualities = emptyList(),
@@ -595,6 +707,8 @@ class PlayerViewModel(
             episode.still ?: _state.value.artworkUrl,
         )
         engine.load(stream, startMs)
+        // Paused while it was opening (or before a failover): the new stream stays paused with Play showing.
+        if (!_state.value.playRequested) engine.pause()
         setupSubtitles(stream)
         updateSkipSegments(stream, engine.position().durationMs)
         watchdogJob = viewModelScope.launch {
@@ -687,7 +801,10 @@ class PlayerViewModel(
         val generation = loadGeneration
         stallJob = viewModelScope.launch {
             delay(STALL_TIMEOUT_MS)
-            if (generation == loadGeneration && _state.value.phase == PlayerPhase.BUFFERING) failover(STALLED)
+            val state = _state.value
+            if (generation == loadGeneration && state.phase == PlayerPhase.BUFFERING && state.playRequested) {
+                failover(STALLED)
+            }
         }
     }
 
@@ -719,7 +836,7 @@ class PlayerViewModel(
             is EngineEvent.Buffering -> {
                 if (!readyThisLoad) return
                 val phase = _state.value.phase
-                if (event.buffering && phase != PlayerPhase.ENDED) {
+                if (event.buffering && phase != PlayerPhase.ENDED && _state.value.playRequested) {
                     _state.update { it.copy(phase = PlayerPhase.BUFFERING) }
                     watchStall()
                 } else if (!event.buffering) {
@@ -735,7 +852,7 @@ class PlayerViewModel(
                 if (!readyThisLoad) return
                 val phase = _state.value.phase
                 if (event.playing) {
-                    _state.update { it.copy(phase = PlayerPhase.PLAYING) }
+                    _state.update { it.copy(phase = PlayerPhase.PLAYING, playRequested = true) }
                     reportPlayback(PlaybackEvent.PLAY)
                 } else if (phase == PlayerPhase.PLAYING) {
                     _state.update { it.copy(phase = PlayerPhase.PAUSED) }
@@ -765,14 +882,25 @@ class PlayerViewModel(
         }
         if (!audioAppliedThisLoad && event.audio.size > 1) {
             audioAppliedThisLoad = true
-            val pick = TrackSelection.pickAudio(
-                event.audio.map { it.id to TrackSelection.Candidate(it.label, it.language) },
-                rememberedAudio,
-                settings.preferredAudio,
-            )
+            // An anime stream with the original audio and a dub starts on the track of the title's Sub / Dub choice
+            // (a language the viewer picked for the title still wins).
+            val byKind = audioOffersBoth() && rememberedAudio.isNullOrBlank()
+            val pick = if (byKind) {
+                SubDubChoice.audioTrack(audioCandidates(), kind, dubLanguages())
+            } else {
+                TrackSelection.pickAudio(
+                    event.audio.map { it.id to TrackSelection.Candidate(it.label, it.language) },
+                    rememberedAudio,
+                    settings.preferredAudio,
+                )
+            }
             if (pick != null && pick != event.selectedAudio) {
                 engine.selectAudio(pick)
                 _state.update { it.copy(selectedAudio = pick) }
+            }
+            if (audioOffersBoth()) {
+                _state.update { it.copy(kind = currentKind(), availableKinds = availableKinds(ranked)) }
+                if (!userPickedSubtitle) autoPickSubtitle()
             }
         }
         val embedded = event.text.map {
@@ -906,7 +1034,7 @@ class PlayerViewModel(
         val prefetchKind = kind
         prefetchJob = viewModelScope.launch {
             try {
-                prefetched = Prefetch(next.id, prefetchKind, session.resolve(next), clock())
+                prefetched = Prefetch(next.id, prefetchKind, resolveStreams(next).first, clock())
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -977,6 +1105,13 @@ class PlayerViewModel(
 
     private fun candidate(option: SubtitleOption) = TrackSelection.Candidate(option.label, option.ref.lang)
 
+    /** The kind [stream] plays as: its own, else (multi-audio or untagged) the selected track's or the choice. */
+    private fun playingKind(stream: MediaStream): StreamKind? {
+        if (stream.url == _state.value.activeStream?.url) return currentKind()
+        val effective = SubDubChoice.effectiveKind(stream)
+        return if (effective == StreamKind.UNKNOWN || SubDubChoice.isMultiAudio(stream)) kind else effective
+    }
+
     /** The session's earlier pick (same label), else memory and preferred languages. */
     private fun initialSubtitle(options: List<SubtitleOption>, stream: MediaStream): Int {
         if (options.isEmpty() || subtitlesOff) return -1
@@ -988,7 +1123,7 @@ class PlayerViewModel(
             options.map(::candidate),
             rememberedSubtitle,
             settings.preferredSubtitleLanguages,
-            dub = stream.kind == StreamKind.DUB,
+            dub = playingKind(stream) == StreamKind.DUB,
         ).index
     }
 
@@ -1011,7 +1146,7 @@ class PlayerViewModel(
 
     /** No track in a preferred language: ask OpenSubtitles once per episode. */
     private fun maybeAutoOpenSubtitles(stream: MediaStream) {
-        if (session.imdbId == null || stream.kind == StreamKind.DUB || subtitlesOff) return
+        if (session.imdbId == null || playingKind(stream) == StreamKind.DUB || subtitlesOff) return
         if (rememberedSubtitle == TrackSelection.OFF || openSubtitlesFetchedFor == episode.id) return
         val preferred = settings.preferredSubtitleLanguages
         if (preferred.isEmpty()) return

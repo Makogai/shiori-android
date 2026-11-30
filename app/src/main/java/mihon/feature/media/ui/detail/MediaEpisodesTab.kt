@@ -123,16 +123,6 @@ fun LazyListScope.episodeItems(model: EpisodesTabModel, actions: EpisodesTabActi
             }
         }
     }
-    if (model.dubAvailable) {
-        item(key = "subdub") {
-            SegmentedPicker(
-                options = listOf(stringResource(MR.strings.media_sub), stringResource(MR.strings.media_dub)),
-                selectedIndex = if (model.dub) 1 else 0,
-                onSelect = { actions.onDub(it == 1) },
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp),
-            )
-        }
-    }
     item(key = "episodesHeader") {
         Row(
             Modifier.padding(start = 20.dp, end = 12.dp, top = 12.dp),

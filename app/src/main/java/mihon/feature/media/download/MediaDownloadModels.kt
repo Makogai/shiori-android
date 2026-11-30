@@ -165,7 +165,7 @@ object DownloadStreamPicker {
             .filter { it.supported }
             .map { it.stream }
             .filter { it.url.startsWith("http://") || it.url.startsWith("https://") }
-        return StreamFailover.order(ranked, preferences.rememberedLabel, isDead)
+        return StreamFailover.order(ranked, preferences.rememberedLabel, preferences.kind, isDead)
     }
 
     /**

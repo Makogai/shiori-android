@@ -22,9 +22,9 @@ data class RankedStream(
 )
 
 /**
- * Orders streams for autoplay and failover. Keys, most important first: engine support, same binge group as the
- * previous episode, remembered label, preferred
- * kind, preferred audio language, quality, container (HLS, MP4, MKV, unknown), then source order.
+ * Orders streams for autoplay and failover. Keys, most important first: engine support, preferred kind (the title's
+ * Sub / Dub choice beats a remembered server or release of the other kind), same binge group as the previous episode,
+ * remembered label, preferred audio language, quality, container (HLS, MP4, MKV, unknown), then source order.
  */
 object StreamRanker {
     fun isSupported(container: StreamContainer, supportsMkv: Boolean): Boolean =
@@ -62,7 +62,8 @@ object StreamRanker {
         val supported = isSupported(stream.container, prefs.supportsMkv)
         val sameGroup = prefs.bingeGroup != null && stream.bingeGroup == prefs.bingeGroup
         val remembered = prefs.rememberedLabel != null && stream.label == prefs.rememberedLabel
-        val kind = prefs.kind != null && stream.kind == prefs.kind
+        val kind = SubDubChoice.matchRank(stream, prefs.kind.takeIf { it != StreamKind.RAW })
+        val raw = prefs.kind == StreamKind.RAW && stream.kind != StreamKind.RAW
         val lang = prefs.audioLang != null && MediaLanguage.matches(stream.audioLang, prefs.audioLang)
         val containerRank = when (stream.container) {
             StreamContainer.HLS -> 0
@@ -70,7 +71,7 @@ object StreamRanker {
             StreamContainer.MKV -> 2
             StreamContainer.UNKNOWN -> 3
         }
-        return listOf(supported.rank(), sameGroup.rank(), remembered.rank(), kind.rank(), lang.rank()) +
+        return listOf(supported.rank(), kind, (!raw).rank(), sameGroup.rank(), remembered.rank(), lang.rank()) +
             qualityKey(stream.quality, prefs.quality) + containerRank
     }
 

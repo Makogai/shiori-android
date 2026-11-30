@@ -347,6 +347,20 @@ private val notesByVersion: List<Pair<Int, List<Highlight>>> = listOf(
             MR.strings.whats_new_57_storage,
         ),
     ),
+    58 to listOf(
+        Highlight(
+            MaterialSymbols.Rounded.Subtitles,
+            Color(0xFFFF2D55),
+            MR.strings.whats_new_58_subdub_title,
+            MR.strings.whats_new_58_subdub,
+        ),
+        Highlight(
+            MaterialSymbols.Rounded.SmartDisplay,
+            Color(0xFF34C759),
+            MR.strings.whats_new_58_play_title,
+            MR.strings.whats_new_58_play,
+        ),
+    ),
 )
 
 /** The notes to show: every release after [sinceVersion] (so a skipped update isn't missed), else the latest. */

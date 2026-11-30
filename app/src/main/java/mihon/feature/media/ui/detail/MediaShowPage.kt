@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -27,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
@@ -307,6 +309,13 @@ private fun LazyListScope.movieItems(
         info?.tmdb?.rating?.let { it to "TMDB" },
     )
     if (ratings.isNotEmpty()) item(key = "ratings") { RatingPills(ratings) }
+    if (state.showsSubDub) {
+        item(key = "subdub") {
+            Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) {
+                SubDubToggle(dub = state.category == "dub", onDub = episodeActions.onDub)
+            }
+        }
+    }
     item(key = "play") {
         val resume = state.resume
         val left = resume?.takeIf { !it.seen }?.let { remainingText(it.positionMs, it.durationMs) }

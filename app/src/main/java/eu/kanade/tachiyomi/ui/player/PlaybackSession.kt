@@ -46,6 +46,10 @@ data class PlayerEpisode(
  * - [onSubtitleChosen] / [onAudioChosen] remember the language the user picks (a code, the label when the track has
  *   none, or [mihon.feature.media.core.TrackSelection.OFF]); they come back as [rememberedSubtitle] /
  *   [rememberedAudio].
+ * - [resolveKind] returns an episode's streams in a given kind (the source asked with that category, and an episode
+ *   address that carries one rewritten); null means [resolve] serves every kind. [offersSubAndDub] says the source
+ *   lists both for the title, so the player offers the switch before it has seen both. [onKindChosen] stores a Sub /
+ *   Dub switch made in the player as the title's choice (the one the show page shows).
  * - [notices] are the caller's messages over the video (a tracker update with Undo); [onNoticeAction] runs the
  *   notice's action and [onNoticeDismiss] closes it.
  */
@@ -79,6 +83,9 @@ class PlaybackSession(
     val notices: Flow<PlayerNotice?> = flowOf(null),
     val onNoticeAction: suspend (PlayerNotice) -> Unit = {},
     val onNoticeDismiss: (PlayerNotice) -> Unit = {},
+    val resolveKind: (suspend (PlayerEpisode, StreamKind?) -> List<MediaStream>)? = null,
+    val offersSubAndDub: Boolean = false,
+    val onKindChosen: (StreamKind) -> Unit = {},
 ) {
     val startEpisode: PlayerEpisode
         get() = episodes.firstOrNull { it.id == startEpisodeId } ?: episodes.first()

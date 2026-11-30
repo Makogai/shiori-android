@@ -35,6 +35,7 @@ import mihon.feature.media.core.EpisodeExtras
 import mihon.feature.media.core.MediaStream
 import mihon.feature.media.core.ShowRelation
 import mihon.feature.media.core.StreamOffer
+import mihon.feature.media.core.SubDubChoice
 import mihon.feature.media.download.DownloadAction
 import mihon.feature.media.download.MediaDownloadItem
 import mihon.feature.media.download.MediaDownloads
@@ -194,6 +195,9 @@ class MediaDetailViewModel(
             }
         val favorite: Boolean get() = media?.favorite == true
         val kind: MediaKind get() = media?.kind ?: sourceKind ?: MediaKind.ANIME
+
+        /** Sub | Dub beside Play: anime whose source lists both. */
+        val showsSubDub: Boolean get() = dubAvailable && kind == MediaKind.ANIME
         val isMovie: Boolean
             get() = kind == MediaKind.MOVIE || (kind != MediaKind.ANIME && detail?.item?.type?.lowercase() == "movie")
 
@@ -282,6 +286,13 @@ class MediaDetailViewModel(
             )
         }
         viewModelScope.launch { tracking.revision.collect { refreshTracking() } }
+        // The title's Sub / Dub also changes in the player and the source sheet: the page follows.
+        viewModelScope.launch {
+            preferences.preferredCategory(key).changes().collect { stored ->
+                val category = stored.ifBlank { null }
+                if (category != _state.value.category) _state.update { it.copy(category = category) }
+            }
+        }
         viewModelScope.launch {
             mediaRepository.getByUrlAndSourceId(url, sourceId)?.let { observe(it) }
             load()
@@ -460,14 +471,23 @@ class MediaDetailViewModel(
 
     private suspend fun episodeFor(row: EpisodeRow): MediaEpisode? {
         val media = _state.value.media ?: return null
-        return episodeRepository.getByMediaId(media.id).firstOrNull { it.url == row.url }
+        // The address may carry the other kind (`hianime://dub/…`) than the stored one: it is the same episode.
+        return episodeRepository.getByMediaId(media.id).firstOrNull { SubDubChoice.sameEpisode(it.url, row.url) }
     }
 
     /** Stores the entry and starts the player at [row] (or where the user left off). */
     suspend fun play(context: Context, row: EpisodeRow?, chosen: MediaStream? = null) {
         val media = store(null)
         val episodeId = row?.let { episodeFor(it)?.id }
-        launcher.play(context, media, episodeId, chosen)
+        val state = _state.value
+        launcher.play(
+            context,
+            media,
+            episodeId,
+            chosen,
+            offersSubAndDub =
+            state.dubAvailable && state.kind == MediaKind.ANIME,
+        )
     }
 
     /** Stores the entry if needed and queues [row]'s download. */

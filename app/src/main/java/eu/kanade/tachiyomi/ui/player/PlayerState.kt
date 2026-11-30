@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.player
 
 import androidx.compose.runtime.Immutable
 import mihon.feature.media.core.MediaStream
+import mihon.feature.media.core.PlayButtonLogic
 import mihon.feature.media.core.SkipSegment
 import mihon.feature.media.core.StreamKind
 import mihon.feature.media.core.SubtitleRef
@@ -79,6 +80,9 @@ sealed interface PlayerToast {
     data object SubtitleFailed : PlayerToast
 
     data object NoOtherKind : PlayerToast
+
+    /** "Dub not available for this episode, playing Sub". */
+    data class KindFallback(val wanted: StreamKind, val playing: StreamKind) : PlayerToast
 }
 
 @Immutable
@@ -99,6 +103,8 @@ data class PlayerState(
     val episode: PlayerEpisode? = null,
     val episodes: List<PlayerEpisode> = emptyList(),
     val phase: PlayerPhase = PlayerPhase.IDLE,
+    /** Playback is wanted (autoplay or Play); false once the viewer paused. The spinner only shows while it is set. */
+    val playRequested: Boolean = true,
 
     val streams: List<MediaStream> = emptyList(),
     val activeStream: MediaStream? = null,
@@ -150,6 +156,15 @@ data class PlayerState(
     val isPlaying: Boolean get() = phase == PlayerPhase.PLAYING || phase == PlayerPhase.BUFFERING
     val isLoading: Boolean
         get() = phase == PlayerPhase.RESOLVING || phase == PlayerPhase.LOADING || phase == PlayerPhase.BUFFERING
+
+    /** The centre button's spinner: only while playback is wanted and the stream is opening or buffering. */
+    val showsSpinner: Boolean
+        get() = PlayButtonLogic.showsSpinner(
+            playRequested = playRequested,
+            opening = phase == PlayerPhase.RESOLVING || phase == PlayerPhase.LOADING,
+            buffering = phase == PlayerPhase.BUFFERING,
+            finished = phase == PlayerPhase.ENDED || phase == PlayerPhase.FAILED,
+        )
 }
 
 /** The fast-changing values, sampled about four times a second, for the seek bar and subtitle overlay. */

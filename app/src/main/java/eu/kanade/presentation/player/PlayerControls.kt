@@ -276,9 +276,7 @@ fun PlayerCenterControls(
                 .clickable(role = Role.Button, onClick = onTogglePlay),
             contentAlignment = Alignment.Center,
         ) {
-            val waiting = state.phase == PlayerPhase.RESOLVING || state.phase == PlayerPhase.LOADING ||
-                state.phase == PlayerPhase.BUFFERING
-            if (waiting) {
+            if (state.showsSpinner) {
                 CircularProgressIndicator(
                     color = Color.White,
                     strokeWidth = 3.dp,

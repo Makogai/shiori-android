@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import mihon.feature.media.core.MediaStream
 import mihon.feature.media.core.StreamKind
+import mihon.feature.media.core.SubDubChoice
 import mihon.feature.media.ui.library.MediaLibraryGrouping
 import shiori.domain.media.model.Media
 import shiori.domain.media.model.MediaEpisode
@@ -90,6 +91,8 @@ object MediaPlayback {
         now: () -> Long = System::currentTimeMillis,
         downloaded: suspend (episodeId: Long) -> MediaStream? = { null },
         fallback: suspend (episodeUrl: String, category: String?) -> List<MediaStream> = { _, _ -> emptyList() },
+        offersSubAndDub: Boolean = false,
+        onKindChosen: (StreamKind) -> Unit = {},
     ): PlaybackSession {
         val ordered = MediaLibraryGrouping.ordered(episodes)
         val start = startEpisode(ordered, startEpisodeId) ?: error("No episodes")
@@ -99,19 +102,28 @@ object MediaPlayback {
         val watched = ordered.filter { it.seen }.mapTo(mutableSetOf()) { it.id.toString() }
         val positions = ordered.associate { it.id.toString() to (it.positionMs to it.durationMs) }.toMutableMap()
         var pinned = chosen
+        val preferred = streamKind(category)
+
+        // The kind goes to the source both ways: as the category, and in the episode address for sources that read it
+        // from there (HiAnime, AniKoto: `hianime://sub/…`).
+        suspend fun streamsFor(episode: PlayerEpisode, kind: StreamKind?): List<MediaStream> {
+            val first = pinned?.takeIf { episode.id == start.id.toString() }
+            pinned = null
+            val local = downloaded(episode.id.toLong())
+            val url = SubDubChoice.episodeUrl(urls.getValue(episode.id), kind)
+            val streams = if (local != null) listOf(local) else resolve(url, SubDubChoice.category(kind))
+            return if (first == null) streams else listOf(first) + streams.filterNot { it.url == first.url }
+        }
         return PlaybackSession(
             mediaId = media.id.toString(),
             title = media.title,
             kind = playerKind(media.kind),
             episodes = ordered.map { playerEpisode(it) },
             startEpisodeId = start.id.toString(),
-            resolve = { episode ->
-                val first = pinned?.takeIf { episode.id == start.id.toString() }
-                pinned = null
-                val local = downloaded(episode.id.toLong())
-                val streams = if (local != null) listOf(local) else resolve(urls.getValue(episode.id), category)
-                if (first == null) streams else listOf(first) + streams.filterNot { it.url == first.url }
-            },
+            resolve = { episode -> streamsFor(episode, preferred) },
+            resolveKind = { episode, kind -> streamsFor(episode, kind) },
+            offersSubAndDub = offersSubAndDub,
+            onKindChosen = onKindChosen,
             fallback = { episode ->
                 val url = urls.getValue(episode.id)
                 val online = if (downloaded(episode.id.toLong()) !=

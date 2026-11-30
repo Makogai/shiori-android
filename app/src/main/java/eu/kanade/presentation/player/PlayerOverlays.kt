@@ -70,6 +70,7 @@ import eu.kanade.tachiyomi.ui.player.SubtitleWeight
 import eu.kanade.tachiyomi.ui.player.UpNext
 import mihon.feature.media.core.SkipSegment
 import mihon.feature.media.core.SkipType
+import mihon.feature.media.core.StreamKind
 import mihon.feature.media.core.SubtitleCue
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Check
@@ -385,6 +386,11 @@ fun PlayerToastView(toast: PlayerToast?, onUndo: () -> Unit, modifier: Modifier 
             )
             PlayerToast.SubtitleFailed -> stringResource(MR.strings.player_subtitle_failed)
             PlayerToast.NoOtherKind -> stringResource(MR.strings.player_no_other_kind)
+            is PlayerToast.KindFallback -> stringResource(
+                MR.strings.player_kind_fallback,
+                stringResource(if (toast.wanted == StreamKind.DUB) MR.strings.player_dub else MR.strings.player_sub),
+                stringResource(if (toast.playing == StreamKind.DUB) MR.strings.player_dub else MR.strings.player_sub),
+            )
             PlayerToast.SleepStopped -> stringResource(MR.strings.player_sleep_stopped)
             null -> ""
         }

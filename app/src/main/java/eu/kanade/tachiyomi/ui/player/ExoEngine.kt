@@ -84,10 +84,16 @@ class ExoEngine(
                         listener?.invoke(EngineEvent.Ready)
                     }
                 }
-                Player.STATE_BUFFERING -> listener?.invoke(EngineEvent.Buffering(true))
+                // Only a wait when playback is wanted: ExoPlayer also buffers while paused (a seek, the return from
+                // the background, a load that starts paused), and that is no reason for a spinner or a stall.
+                Player.STATE_BUFFERING -> listener?.invoke(EngineEvent.Buffering(player.playWhenReady))
                 Player.STATE_ENDED -> listener?.invoke(EngineEvent.Ended)
                 Player.STATE_IDLE -> Unit
             }
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (player.playbackState == Player.STATE_BUFFERING) listener?.invoke(EngineEvent.Buffering(playWhenReady))
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {

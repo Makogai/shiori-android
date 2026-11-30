@@ -372,6 +372,16 @@ private fun LazyListScope.sourceItems(state: PlayerState, actions: PlayerSheetAc
 }
 
 private fun LazyListScope.audioSubItems(state: PlayerState, actions: PlayerSheetActions) {
+    // The Sub / Dub quick switch: changes the audio track or the stream, and the title's choice.
+    if (StreamKind.SUB in state.availableKinds && StreamKind.DUB in state.availableKinds) {
+        header { stringResource(MR.strings.player_sub_dub) }
+        item {
+            Segments(
+                options = listOf(StreamKind.SUB, StreamKind.DUB).map { it to kindLabel(it) },
+                selected = state.kind ?: StreamKind.SUB,
+            ) { actions.switchKind(it) }
+        }
+    }
     header { stringResource(MR.strings.player_audio) }
     if (state.audioTracks.size <= 1) {
         note { stringResource(MR.strings.player_no_audio) }

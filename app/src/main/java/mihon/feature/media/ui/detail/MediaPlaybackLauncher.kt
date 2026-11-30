@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.map
 import mihon.domain.source.health.SourceOperation
 import mihon.feature.media.core.MediaStream
 import mihon.feature.media.core.StreamOffer
+import mihon.feature.media.core.SubDubChoice
 import mihon.feature.media.download.MediaDownloads
 import mihon.feature.media.runtime.MediaOptions
 import mihon.feature.media.stremio.AnimeStremioBridge
@@ -102,9 +103,20 @@ class MediaPlaybackLauncher(
 
     private class NoStreamsException : Exception("No streams")
 
-    suspend fun play(context: Context, media: Media, episodeId: Long? = null, chosen: MediaStream? = null) {
+    suspend fun play(
+        context: Context,
+        media: Media,
+        episodeId: Long? = null,
+        chosen: MediaStream? = null,
+        offersSubAndDub: Boolean = false,
+    ) {
         val host = providers.require(media.sourceId)
         val key = mediaKey(media)
+        val category = preferences.preferredCategory(key)
+        // A sub or dub server picked in the source sheet becomes the title's choice.
+        chosen?.takeIf { media.kind == MediaKind.ANIME && !SubDubChoice.isMultiAudio(it) }
+            ?.let { SubDubChoice.category(SubDubChoice.effectiveKind(it)) }
+            ?.let(category::set)
         val episodes = episodeRepository.getByMediaId(media.id)
         if (episodes.isEmpty()) throw IllegalStateException("No episodes")
         val externalIds = mediaRepository.getExternalIdsByMediaIds(listOf(media.id))[media.id].orEmpty()
@@ -133,7 +145,9 @@ class MediaPlaybackLauncher(
                     animeAddonOffer(media, episode).streams
                 }
             },
-            category = preferences.preferredCategory(key).get().ifBlank { null },
+            category = category.get().ifBlank { null },
+            offersSubAndDub = offersSubAndDub && media.kind == MediaKind.ANIME,
+            onKindChosen = { kind -> SubDubChoice.category(kind)?.let(category::set) },
             rememberedLabel = chosen?.label ?: label.get(),
             malId = malId,
             incognito = basePreferences.incognitoMode.get(),

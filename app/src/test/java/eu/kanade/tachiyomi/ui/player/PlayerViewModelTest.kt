@@ -70,6 +70,10 @@ class PlayerViewModelTest {
         fallback: (suspend (PlayerEpisode) -> List<MediaStream>)? = null,
         mirrors: MirrorHealth = MirrorHealth(),
         rememberedLabel: String? = null,
+        preferredKind: StreamKind? = null,
+        resolveKind: (suspend (PlayerEpisode, StreamKind?) -> List<MediaStream>)? = null,
+        offersSubAndDub: Boolean = false,
+        onKindChosen: (StreamKind) -> Unit = {},
     ): PlayerViewModel {
         val session = PlaybackSession(
             mediaId = "m",
@@ -86,6 +90,10 @@ class PlayerViewModelTest {
             rememberedSubtitle = rememberedSubtitle,
             fallback = fallback,
             rememberedLabel = rememberedLabel,
+            preferredKind = preferredKind,
+            resolveKind = resolveKind,
+            offersSubAndDub = offersSubAndDub,
+            onKindChosen = onKindChosen,
         )
         return PlayerViewModel(
             session = session,
@@ -723,6 +731,114 @@ class PlayerViewModelTest {
     companion object {
         const val MINUTES_24 = 24 * 60_000L
     }
+
+    // region Play button
+
+    @Test
+    fun `paused while opening stays paused with Play showing`() {
+        val vm = viewModel()
+        scope.runCurrent()
+        assertTrue(vm.state.value.showsSpinner)
+        vm.togglePlay()
+        assertEquals(false, vm.state.value.playRequested)
+        assertEquals(false, vm.state.value.showsSpinner)
+        engine.emit(EngineEvent.Ready)
+        assertEquals(PlayerPhase.PAUSED, vm.state.value.phase)
+        assertEquals(false, vm.state.value.showsSpinner)
+        // No start watchdog failover for a paused stream.
+        advance(PlayerViewModel.START_TIMEOUT_MS * 2)
+        assertEquals(1, engine.loaded.size)
+        vm.togglePlay()
+        assertEquals(PlayerPhase.PLAYING, vm.state.value.phase)
+    }
+
+    @Test
+    fun `buffering while paused shows Play and never fails over`() {
+        val vm = viewModel()
+        scope.runCurrent()
+        engine.ready()
+        vm.pause()
+        engine.emit(EngineEvent.Buffering(true))
+        assertEquals(PlayerPhase.PAUSED, vm.state.value.phase)
+        assertEquals(false, vm.state.value.showsSpinner)
+        advance(PlayerViewModel.STALL_TIMEOUT_MS * 2)
+        assertEquals(1, engine.loaded.size)
+    }
+
+    @Test
+    fun `pausing during a stall shows Play at once`() {
+        val vm = viewModel()
+        scope.runCurrent()
+        engine.ready()
+        engine.emit(EngineEvent.Buffering(true))
+        assertTrue(vm.state.value.showsSpinner)
+        vm.togglePlay()
+        assertEquals(PlayerPhase.PAUSED, vm.state.value.phase)
+        assertEquals(false, vm.state.value.showsSpinner)
+    }
+
+    // endregion
+
+    // region Sub / Dub
+
+    @Test
+    fun `the source is asked in the chosen kind and a missing dub falls back with a toast`() {
+        val asked = mutableListOf<StreamKind?>()
+        val vm = viewModel(
+            preferredKind = StreamKind.DUB,
+            resolveKind = { _, kind ->
+                asked += kind
+                if (kind == StreamKind.DUB) emptyList() else listOf(stream("A", StreamKind.SUB))
+            },
+        )
+        scope.runCurrent()
+        assertEquals(listOf(StreamKind.DUB, StreamKind.SUB), asked)
+        assertEquals(StreamKind.SUB, engine.loaded.last().first.kind)
+        assertEquals(PlayerToast.KindFallback(StreamKind.DUB, StreamKind.SUB), vm.state.value.toast)
+    }
+
+    @Test
+    fun `switching asks the source in the new kind and stores the title's choice`() {
+        val chosen = mutableListOf<StreamKind>()
+        val vm = viewModel(
+            preferredKind = StreamKind.SUB,
+            offersSubAndDub = true,
+            resolveKind = { _, kind -> listOf(stream("A", kind ?: StreamKind.SUB)) },
+            onKindChosen = { chosen += it },
+        )
+        scope.runCurrent()
+        engine.ready()
+        assertEquals(listOf(StreamKind.SUB, StreamKind.DUB), vm.state.value.availableKinds)
+        vm.switchKind(StreamKind.DUB)
+        scope.runCurrent()
+        assertEquals(StreamKind.DUB, engine.loaded.last().first.kind)
+        assertEquals(listOf(StreamKind.DUB), chosen)
+        assertEquals(StreamKind.DUB, vm.state.value.kind)
+    }
+
+    @Test
+    fun `a stream with both audio tracks starts on the chosen one and switches in place`() {
+        val vm = viewModel(
+            preferredKind = StreamKind.DUB,
+            resolve = { listOf(MediaStream("https://cdn.example/dual.m3u8", label = "Dual Audio")) },
+        )
+        scope.runCurrent()
+        engine.ready()
+        engine.emit(
+            EngineEvent.Tracks(
+                qualities = emptyList(),
+                audio = listOf(AudioOption("0:0", "Japanese", "ja"), AudioOption("1:0", "English", "en")),
+                selectedAudio = "0:0",
+            ),
+        )
+        assertEquals("1:0", engine.audio)
+        assertEquals(StreamKind.DUB, vm.state.value.kind)
+        vm.switchKind(StreamKind.SUB)
+        assertEquals("0:0", engine.audio)
+        assertEquals(1, engine.loaded.size)
+    }
+
+    // endregion
 
     @Test
     fun `movies and anime films play as one video, series keep their episodes`() {

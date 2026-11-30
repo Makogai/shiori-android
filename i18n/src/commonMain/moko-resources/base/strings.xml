@@ -1673,6 +1673,10 @@
     <string name="whats_new_56_tracking">The tracking sheet works like the manga one: status, progress and score for each tracker, nothing else.</string>
     <string name="whats_new_56_player_title">Movies play as movies</string>
     <string name="whats_new_56_player">No episode list, "E1" or up-next when you watch a movie or an anime film.</string>
+    <string name="whats_new_58_subdub_title">Sub or Dub, your way</string>
+    <string name="whats_new_58_subdub">Pick Sub or Dub next to Play on the anime page and every episode plays that way. The player\'s Audio &amp; subtitles opens with a quick switch that keeps your place.</string>
+    <string name="whats_new_58_play_title">Play means Play</string>
+    <string name="whats_new_58_play">A paused video shows Play, not a loading spinner, and never starts by itself.</string>
     <string name="whats_new_57_downloads_title">Watch offline</string>
     <string name="whats_new_57_downloads">Download episodes and movies, with their subtitles, and play them with no connection. Downloads wait for Wi-Fi by default.</string>
     <string name="whats_new_57_failover_title">Fewer dead streams</string>
@@ -1915,6 +1919,8 @@
     <string name="player_trying_next">Trying %s…</string>
     <string name="player_subtitle_failed">Couldn\'t load subtitles</string>
     <string name="player_no_other_kind">No other version for this episode</string>
+    <string name="player_kind_fallback">%1$s not available for this episode, playing %2$s</string>
+    <string name="player_sub_dub">Sub / Dub</string>
     <string name="player_dead_end_title">Couldn\'t play this episode</string>
     <string name="player_dead_end_body">Tried %1$d streams. Last error: %2$s</string>
     <string name="player_try_again">Try again</string>

@@ -309,16 +309,34 @@ class MediaDetailScreen(
                 if (resume != null && state.detail != null && !state.movieLayout &&
                     selectedTab == ShowTab.EPISODES.name
                 ) {
-                    PlayCapsule(
-                        label = if (state.started) {
-                            stringResource(MR.strings.media_resume, episodeLabel(resume.season, resume.number))
-                        } else {
-                            stringResource(MR.strings.media_play_episode, episodeLabel(resume.season, resume.number))
-                        },
-                        onClick = { play(resume, null) },
-                        onLongClick = { pickerFor = resume },
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    )
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        // Sub | Dub beside Play, for anime whose source has both.
+                        if (state.showsSubDub) {
+                            SubDubToggle(
+                                dub = state.category == "dub",
+                                onDub = { viewModel.setCategory(if (it) "dub" else "sub") },
+                            )
+                        }
+                        PlayCapsule(
+                            label = if (state.started) {
+                                stringResource(MR.strings.media_resume, episodeLabel(resume.season, resume.number))
+                            } else {
+                                stringResource(
+                                    MR.strings.media_play_episode,
+                                    episodeLabel(resume.season, resume.number),
+                                )
+                            },
+                            onClick = { play(resume, null) },
+                            onLongClick = { pickerFor = resume },
+                        )
+                    }
                 }
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 80.dp))
             }
@@ -456,8 +474,6 @@ private fun PlayCapsule(label: String, onClick: () -> Unit, onLongClick: () -> U
     val haptic = LocalHapticFeedback.current
     Row(
         modifier = modifier
-            .navigationBarsPadding()
-            .padding(bottom = 16.dp)
             .shadow(10.dp, CircleShape)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.primary)
@@ -479,5 +495,39 @@ private fun PlayCapsule(label: String, onClick: () -> Unit, onLongClick: () -> U
         Icon(MaterialSymbols.RoundedFilled.PlayArrow, null, tint = MaterialTheme.colorScheme.onPrimary)
         Spacer(Modifier.width(6.dp))
         Text(label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimary)
+    }
+}
+
+/** Sub | Dub beside the play button: two segments in a capsule, the chosen one filled with the accent. */
+@Composable
+internal fun SubDubToggle(dub: Boolean, onDub: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    val haptic = LocalHapticFeedback.current
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = modifier
+            .shadow(8.dp, CircleShape)
+            .clip(CircleShape)
+            .background(colors.surfaceContainerHigh)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        listOf(false to MR.strings.media_sub, true to MR.strings.media_dub).forEach { (value, label) ->
+            val selected = value == dub
+            Text(
+                text = stringResource(label),
+                style = MaterialTheme.typography.titleSmall,
+                color = if (selected) colors.onPrimary else colors.onSurface,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (selected) colors.primary else Color.Transparent)
+                    .clickable(role = Role.Tab) {
+                        if (!selected) {
+                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            onDub(value)
+                        }
+                    }
+                    .padding(horizontal = 16.dp, vertical = 11.dp),
+            )
+        }
     }
 }

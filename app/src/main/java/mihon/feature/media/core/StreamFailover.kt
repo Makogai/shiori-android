@@ -63,11 +63,16 @@ object StreamFailover {
     fun order(
         ranked: List<MediaStream>,
         rememberedLabel: String?,
+        kind: StreamKind? = null,
         isDead: (MediaStream) -> Boolean,
     ): List<MediaStream> {
         val (local, online) = ranked.partition { it.downloadId != null }
         val (dead, alive) = online.partition(isDead)
-        val remembered = rememberedLabel?.let { label -> alive.firstOrNull { it.label == label } }
+        // A remembered server of the other kind doesn't jump the title's Sub / Dub choice.
+        val best = alive.minOfOrNull { SubDubChoice.matchRank(it, kind) } ?: 0
+        val remembered = rememberedLabel?.let { label ->
+            alive.firstOrNull { it.label == label && SubDubChoice.matchRank(it, kind) <= best }
+        }
         return local + listOfNotNull(remembered) + alive.filter { it !== remembered } + dead
     }
 
