@@ -531,6 +531,30 @@ class MediaDetailViewModel(
         }
     }
 
+    /** "Add tracking" (or picking another entry) on one tracker: binds it by id when it can, else opens its search. */
+    fun trackWith(trackerId: Long) {
+        val api = tracking.api(trackerId) ?: return
+        viewModelScope.launch {
+            val media = try {
+                store(null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@launch
+            }
+            val linked = _state.value.tracks.any { it.track.trackerId == trackerId }
+            val result = if (linked) MediaTrackingManager.BindResult.NeedsSearch else tracking.autoBind(media, api)
+            when (result) {
+                is MediaTrackingManager.BindResult.Bound -> Unit
+                MediaTrackingManager.BindResult.NeedsSearch -> _state.update { it.copy(searchFor = api) }
+                is MediaTrackingManager.BindResult.Failed ->
+                    _bindFailures.tryEmit(
+                        api.name to (result.error.message ?: result.error::class.simpleName.orEmpty()),
+                    )
+            }
+        }
+    }
+
     suspend fun searchTracker(query: String): List<AnimeSearchResult> {
         val api = _state.value.searchFor ?: return emptyList()
         return tracking.search(api, query)

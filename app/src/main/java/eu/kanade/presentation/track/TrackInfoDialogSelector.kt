@@ -96,9 +96,10 @@ fun TrackChapterSelector(
     range: Iterable<Int>,
     onConfirm: () -> Unit,
     onDismissRequest: () -> Unit,
+    title: String = stringResource(MR.strings.chapters),
 ) {
     BaseSelector(
-        title = stringResource(MR.strings.chapters),
+        title = title,
         content = {
             WheelNumberPicker(
                 items = range.toList(),

@@ -91,6 +91,8 @@ data class DeadEnd(val message: String, val triedCount: Int)
 @Immutable
 data class PlayerState(
     val title: String = "",
+    /** A movie or an anime film: one video, so no episode line, list, next / previous or up next. */
+    val single: Boolean = false,
     /** Backdrop, else poster: the fallback still and the watch page's ambient colour. */
     val artworkUrl: String? = null,
     val description: String? = null,

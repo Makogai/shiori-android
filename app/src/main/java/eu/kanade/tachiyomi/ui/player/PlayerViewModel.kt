@@ -65,6 +65,8 @@ class PlayerViewModel(
     private val _state = MutableStateFlow(
         PlayerState(
             title = session.title,
+            single = session.kind == PlayerMediaKind.MOVIE ||
+                (session.kind == PlayerMediaKind.ANIME && session.episodes.size <= 1),
             artworkUrl = session.backdropUrl ?: session.posterUrl,
             description = session.description,
             episodes = session.episodes,
@@ -812,7 +814,9 @@ class PlayerViewModel(
     }
 
     private fun upNextPill(position: Long, duration: Long): UpNext? {
-        if (upNextDismissed || duration <= 0 || duration - position > UP_NEXT_PILL_MS) return null
+        if (_state.value.single || upNextDismissed || duration <= 0 || duration - position > UP_NEXT_PILL_MS) {
+            return null
+        }
         return nextEpisode(skipFiller = settings.skipFiller)?.let { UpNext(it) }
     }
 

@@ -8,7 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -91,9 +90,8 @@ data class ShowAction(
 )
 
 /**
- * The anime / TV header, laid out like the manga page's: the art runs edge to edge behind the status bar and the top
- * bar and fades into the page, with the poster and the kind, title and fact lines beside it. Wide art ([backdrop])
- * is drawn sharp; without it the poster is blurred, as on the manga page.
+ * The header of every kind, laid out like the manga page's: the art, blurred, runs edge to edge behind the status bar
+ * and the top bar and fades into the page, with the poster and the kind, title and fact lines beside it, top-aligned.
  */
 @Composable
 fun ShowHero(
@@ -107,7 +105,7 @@ fun ShowHero(
     modifier: Modifier = Modifier,
 ) {
     Box(modifier.fillMaxWidth()) {
-        HeroArt(url = backdrop ?: cover, sharp = backdrop != null, modifier = Modifier.matchParentSize())
+        HeroArt(url = backdrop ?: cover, modifier = Modifier.matchParentSize())
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -137,77 +135,9 @@ fun ShowHero(
     }
 }
 
-/**
- * The movie header: a wide backdrop, letterboxed by a dark band at the top and fading into the page at the foot,
- * with the poster, kind and title overlapping its lower edge.
- */
+/** The art behind the header, blurred and fading into the page as on the manga page. */
 @Composable
-fun MovieHero(
-    kind: ShowKind,
-    title: String,
-    cover: String?,
-    backdrop: String?,
-    facts: String?,
-    modifier: Modifier = Modifier,
-) {
-    val background = MaterialTheme.colorScheme.background
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val artHeight = maxWidth * 0.72f
-        AsyncImage(
-            model = backdrop ?: cover,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(artHeight)
-                .drawWithContent {
-                    drawContent()
-                    drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.55f), 0.3f to Color.Transparent))
-                    drawRect(
-                        Brush.verticalGradient(
-                            0.35f to Color.Transparent,
-                            0.75f to background.copy(alpha = 0.75f),
-                            1f to background,
-                        ),
-                    )
-                },
-        )
-        Row(
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = artHeight - 96.dp),
-        ) {
-            MangaCover.Book(
-                data = cover,
-                contentDescription = title,
-                modifier = Modifier
-                    .width(104.dp)
-                    .shadow(16.dp, RoundedCornerShape(10.dp)),
-                shape = RoundedCornerShape(10.dp),
-            )
-            Column(Modifier.padding(start = 16.dp).weight(1f)) {
-                KindLabel(kind)
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-                if (!facts.isNullOrBlank()) {
-                    Text(
-                        facts,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HeroArt(url: String?, sharp: Boolean, modifier: Modifier = Modifier) {
+private fun HeroArt(url: String?, modifier: Modifier = Modifier) {
     val background = MaterialTheme.colorScheme.background
     val dark = background.luminance() < 0.5f
     AsyncImage(
@@ -217,27 +147,16 @@ private fun HeroArt(url: String?, sharp: Boolean, modifier: Modifier = Modifier)
         modifier = modifier
             .drawWithContent {
                 drawContent()
-                if (sharp) {
-                    // Keeps the status bar and the back button readable over bright key art.
-                    drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.3f to Color.Transparent))
-                }
                 drawRect(
                     brush = Brush.verticalGradient(
-                        0f to background.copy(alpha = if (sharp) 0f else 0.15f),
-                        0.55f to background.copy(alpha = if (sharp) 0.45f else 0.35f),
+                        0f to background.copy(alpha = 0.15f),
+                        0.55f to background.copy(alpha = 0.35f),
                         1f to background,
                     ),
                 )
             }
-            .then(if (sharp) Modifier else Modifier.blur(18.dp))
-            .alpha(
-                when {
-                    sharp && dark -> 0.7f
-                    sharp -> 0.6f
-                    dark -> 0.45f
-                    else -> 0.4f
-                },
-            ),
+            .blur(18.dp)
+            .alpha(if (dark) 0.5f else 0.45f),
     )
 }
 

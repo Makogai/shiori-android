@@ -1,5 +1,8 @@
 # Media detail pages v2: anime, TV and movies
 
+Updated for v56 (after the v55 feedback): every kind shares the manga header with blurred art, the movie page
+uses that header too, the tracking sheet is the manga one, and movies play without an episode list.
+
 The Android layouts for the anime, TV show and movie pages after the v54 feedback, written so the iOS app can
 match them. It replaces the frame, header, actions and tabs parts of `media-show-page.md`; the Episodes tab, the
 display options sheet, the Cast and Relations rows and library categories there still apply unless changed below.
@@ -14,7 +17,7 @@ its accent colour, its hero and a few small details, never through extra decorat
 | --- | --- | --- | --- | --- |
 | Accent | theme accent (blue by default) | `#FF2D55` (pink, the anime mode's tint) | `#AF52DE` (purple, the Movies & TV mode's tint) | `#E5B045` (warm gold) |
 | Text on the accent | theme | white | white | `#1F1606` |
-| Hero | blurred cover behind the header | sharp **banner** (AniList `bannerImage`) behind the header | sharp **backdrop** (Cinemeta `background`) behind the header | wide letterboxed backdrop, poster and title overlapping its foot |
+| Hero | blurred cover behind the header | blurred **banner** (AniList `bannerImage`) behind the header | blurred **backdrop** (Cinemeta `background`) behind the header | blurred **backdrop** behind the same header, then tagline, rating pills and a big Play |
 | Kind label | none | `ANIME` | `TV SERIES` | `MOVIE` |
 | Main list | chapters | episodes with stills | seasons and episodes | none: one big Play, then More like this |
 
@@ -45,14 +48,13 @@ its accent colour, its hero and a few small details, never through extra decorat
   tab while pinned brings the new tab's top under the bar.
 - Side padding 16 for the header, actions and description (as manga); rows inside tabs keep 20.
 
-## Anime and TV header
+## Header (all kinds)
 
-Laid out like the manga header (`MangaInfoBox`):
+Laid out like the manga header (`MangaInfoBox`), the same for anime, TV and movies:
 
-- **Art**: fills the header box from y = 0. Anime uses the banner, TV the backdrop; both drawn sharp at 0.70 (dark) /
-  0.60 (light) opacity, with a black scrim 0.35 → 0 over the top 30 % (keeps the clock and back button readable) and
-  the background washed over it: 0 at the top, 0.45 at 55 %, solid at the foot. Without wide art the poster is used
-  blurred (radius 18, opacity 0.45 / 0.40, wash 0.15 → 0.35 → solid), which is the manga look.
+- **Art**: fills the header box from y = 0, **blurred** as on the manga page: radius 18, opacity 0.50 (dark) / 0.45
+  (light), the background washed over it 0.15 at the top, 0.35 at 55 %, solid at the foot. Anime uses the banner,
+  TV and movies the backdrop; without wide art, the poster.
 - **Poster**: max 118 wide, 2:3, corner 8, shadow 8; content starts at top-bar height + 16.
 - **Beside it** (16 gap), **top-aligned with the poster**: the kind label's top sits on the poster's top edge,
   whatever the title's length (as in the shipped apps):
@@ -63,16 +65,14 @@ Laid out like the manga header (`MangaInfoBox`):
       when finished), main studio (brush).
     - TV: `2008–2013 · TV-MA` (calendar), `5 seasons · 62 episodes` (video library), status, network (hub; TMDB
       `networks[0]`, else the source's studio), runtime (clock).
+    - Movie: `2021 · PG-13` (calendar), runtime `2h 35m` (clock), director (person; an anime film shows its studio).
   - Rating: yellow star 16, score with one decimal, source in secondary text (`★ 9.0 AniList`, `★ 9.5 IMDb`).
+    Movies leave it out here: their ratings are the pills under the header.
 - Facts with no value are left out; no placeholders.
 
 ## Movie page
 
-- **Hero**: the backdrop at full width and 0.72 × width tall, a black band 0.55 → 0 over its top 30 % (the letterbox
-  feel, and room for the top bar), then the background from 35 % (clear) through 75 % (0.75) to solid at the foot.
-- **Over its foot** (padding 20, top at hero height − 96): poster 104 wide, corner 10, shadow 16; beside it,
-  top-aligned with the poster, the kind label, the title (headline-small, 3 lines) and `2021 · 2h 35m · PG-13` (body-medium,
-  secondary): year, runtime as hours and minutes (TMDB, else Cinemeta's text), US certification (TMDB).
+- **Header**: the shared header above (blurred backdrop, poster and title up by the back button).
 - **Tagline** (TMDB), italic body-medium, secondary, 14 below.
 - **Ratings**: pills side by side (card fill, capsule): `★ 8.0 IMDb` (Cinemeta), `★ 7.8 TMDB` (TMDB `vote_average`,
   only with at least 20 votes).
@@ -153,9 +153,26 @@ As in `media-show-page.md`, with:
   prompt, player sync and scrobbling, opening sync, the periodic library sync and the library poster badges.
 - A stored link of the wrong kind (from older builds, e.g. a movie bound to AniList) is ignored, not deleted.
 - Simkl's "Also track anime" option is removed: anime never shows Simkl.
-- The tracking sheet always opens from the tile. With no tracker of the kind logged in it shows "Log in to Trakt /
-  Simkl to track this title" and an "Open tracking settings" row; the personal score appears once something is
-  tracked.
+- The tracking sheet always opens from the tile.
+
+### Tracking sheet (the manga one)
+
+- No title or extra text: one block per tracker of the entry's kind (only logged-in trackers, plus any already
+  linked), in the order AniList, MyAnimeList, Kitsu / Trakt, Simkl, 24 apart, padding 16.
+- **Linked**: the tracker's logo (48, the manga logos for AniList / MAL / Kitsu; a red `TR` / dark `S` tile for Trakt /
+  Simkl; tap opens the entry on the site), the entry's title (tap picks another entry through search), a divider and
+  a ⋮ menu (Open in browser, Remove). Under it a rounded box of three cells: **Status** (picker), **Progress** (anime:
+  `5 / 28`, wheel picker; TV: `S1E5`, a − / + stepper; movie: Watched / Not watched, a tap toggles it) and
+  **Score** (`★ 8` or a faded "Score", picker 1–10 or none; the score is shared by the entry's trackers).
+- A failed sync adds one red line under the box: Retry, or Log in when the tracker's login expired.
+- **Not linked**: the logo and an "Add tracking" button (binds by id when it can, else opens that tracker's search).
+- With no tracker of the kind logged in: "Log in to Trakt / Simkl to track this title" and "Open tracking settings".
+
+## Player: movies
+
+A movie, or an anime film (an anime with at most one episode), plays as one video: the title only (no `E1 · title`
+line), no Episodes button or sheet, no previous / next buttons, no up-next pill or countdown, and the watch page under
+the video stops after the quick actions (no Episodes list).
 
 ## Trailer behind the header (skipped)
 

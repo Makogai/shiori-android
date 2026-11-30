@@ -1667,6 +1667,12 @@
     <string name="whats_new_55_movies">A cinematic page with tagline, ratings, a big Play button and a More like this tab. Anime films use it too.</string>
     <string name="whats_new_55_trackers_title">The right trackers</string>
     <string name="whats_new_55_trackers">Anime tracks with AniList, MyAnimeList and Kitsu; movies and TV with Trakt and Simkl.</string>
+    <string name="whats_new_56_header_title">One header for everything</string>
+    <string name="whats_new_56_header">Anime, TV and movie pages now share the manga header: blurred art behind, cover and title up top.</string>
+    <string name="whats_new_56_tracking_title">Simpler tracking</string>
+    <string name="whats_new_56_tracking">The tracking sheet works like the manga one: status, progress and score for each tracker, nothing else.</string>
+    <string name="whats_new_56_player_title">Movies play as movies</string>
+    <string name="whats_new_56_player">No episode list, "E1" or up-next when you watch a movie or an anime film.</string>
     <string name="whats_new_51_tracking_title">Anime tracking</string>
     <string name="whats_new_51_tracking">AniList, MyAnimeList and Kitsu update when you finish an episode, with Undo. Status shows on posters and show pages, and Track your library imports your anime lists.</string>
     <string name="whats_new_51_player_title">A new player</string>
@@ -2420,4 +2426,5 @@
     <string name="media_track_log_in_hint">Log in to %1$s to track this title</string>
     <string name="media_track_log_in">Open tracking settings</string>
     <string name="media_watched_movie">Watched</string>
+    <string name="media_track_progress">Episodes watched</string>
 </resources>

@@ -53,6 +53,7 @@ class PlayerViewModelTest {
 
     private fun viewModel(
         episodes: List<PlayerEpisode> = this.episodes,
+        kind: PlayerMediaKind = PlayerMediaKind.ANIME,
         start: String = "e1",
         settings: PlayerSettings = PlayerSettings(),
         resolve: suspend (PlayerEpisode) -> List<MediaStream> = { listOf(stream("A"), stream("B")) },
@@ -69,7 +70,7 @@ class PlayerViewModelTest {
         val session = PlaybackSession(
             mediaId = "m",
             title = "Show",
-            kind = PlayerMediaKind.ANIME,
+            kind = kind,
             episodes = episodes,
             startEpisodeId = start,
             resolve = resolve,
@@ -620,5 +621,13 @@ class PlayerViewModelTest {
 
     companion object {
         const val MINUTES_24 = 24 * 60_000L
+    }
+
+    @Test
+    fun `movies and anime films play as one video, series keep their episodes`() {
+        assertTrue(viewModel(episodes = episodes.take(1), kind = PlayerMediaKind.MOVIE).state.value.single)
+        assertTrue(viewModel(episodes = episodes.take(1), kind = PlayerMediaKind.ANIME).state.value.single)
+        assertEquals(false, viewModel(kind = PlayerMediaKind.ANIME).state.value.single)
+        assertEquals(false, viewModel(episodes = episodes.take(1), kind = PlayerMediaKind.TV).state.value.single)
     }
 }

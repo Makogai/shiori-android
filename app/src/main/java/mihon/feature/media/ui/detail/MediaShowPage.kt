@@ -55,6 +55,7 @@ import mihon.icons.materialsymbols.rounded.Favorite
 import mihon.icons.materialsymbols.rounded.HourglassEmpty
 import mihon.icons.materialsymbols.rounded.Hub
 import mihon.icons.materialsymbols.rounded.NewReleases
+import mihon.icons.materialsymbols.rounded.Person
 import mihon.icons.materialsymbols.rounded.Public
 import mihon.icons.materialsymbols.rounded.Schedule
 import mihon.icons.materialsymbols.rounded.SmartDisplay
@@ -239,19 +240,20 @@ fun ShowPage(
 
     ShowScaffold(title = title, onBack = actions.onBack, menu = menu, tabs = showTabs) { scope ->
         item(key = "header") {
-            if (movie) {
-                MovieHero(kind = kind, title = title, cover = cover, backdrop = backdrop, facts = movieFacts(state))
-            } else {
-                ShowHero(
-                    kind = kind,
-                    title = title,
-                    cover = cover,
-                    backdrop = backdrop,
-                    facts = if (kind == ShowKind.ANIME) animeFacts(state) else tvFacts(state),
-                    rating = info?.rating,
-                    topPadding = scope.barHeight,
-                )
-            }
+            ShowHero(
+                kind = kind,
+                title = title,
+                cover = cover,
+                backdrop = backdrop,
+                facts = when {
+                    movie -> movieFacts(state)
+                    kind == ShowKind.ANIME -> animeFacts(state)
+                    else -> tvFacts(state)
+                },
+                // A movie's ratings sit in the pills under the header.
+                rating = info?.rating.takeUnless { movie },
+                topPadding = scope.barHeight,
+            )
         }
         if (movie) movieItems(state, actions)
         item(key = "actions") { ShowActionRow(actionTiles(state, kind, trailer, actions)) }
@@ -464,19 +466,26 @@ private fun tvFacts(state: MediaDetailViewModel.State): List<ShowFact> {
     )
 }
 
-/** "2021 · 2h 35m · PG-13". */
-private fun movieFacts(state: MediaDetailViewModel.State): String {
+/** A movie's lines: "2021 · PG-13", the runtime, the director (or the studio for an anime film). */
+@Composable
+private fun movieFacts(state: MediaDetailViewModel.State): List<ShowFact> {
     val meta = state.info?.cinemeta
     val tmdb = state.info?.tmdb
+    val anilist = state.info?.anilist
     val runtime = tmdb?.runtimeMinutes?.let(::hoursAndMinutes)
         ?: meta?.runtime
         ?: (state.detail?.raw?.get("runtime") as? JsonPrimitive)?.content
-    val anilist = state.info?.anilist
+        ?: anilist?.durationMinutes?.let(::hoursAndMinutes)
+    val year = state.detail?.item?.year ?: anilist?.seasonYear ?: meta?.releaseInfo?.take(4)?.toIntOrNull()
+    val first = listOfNotNull(year?.toString(), tmdb?.certification).joinToString(" · ")
+    val director = meta?.directors?.firstOrNull()
+    val studio = anilist?.studios?.firstOrNull()
     return listOfNotNull(
-        (state.detail?.item?.year ?: anilist?.seasonYear ?: meta?.releaseInfo?.take(4)?.toIntOrNull())?.toString(),
-        runtime ?: anilist?.durationMinutes?.let(::hoursAndMinutes),
-        tmdb?.certification,
-    ).joinToString(" · ")
+        first.ifEmpty { null }?.let { ShowFact(MaterialSymbols.Rounded.CalendarMonth, it) },
+        runtime?.let { ShowFact(MaterialSymbols.Rounded.Schedule, it) },
+        director?.let { ShowFact(MaterialSymbols.Rounded.Person, it) }
+            ?: studio?.let { ShowFact(MaterialSymbols.RoundedFilled.Brush, it) },
+    )
 }
 
 /** 155 → "2h 35m". */

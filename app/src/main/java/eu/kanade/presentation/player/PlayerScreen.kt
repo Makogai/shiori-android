@@ -661,7 +661,7 @@ private fun WatchPage(viewModel: PlayerViewModel, onSheet: (PlayerSheet) -> Unit
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val line = episodeLine(state.episode)
+                val line = if (state.single) "" else episodeLine(state.episode)
                 if (line.isNotEmpty()) Text(line, color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp)
                 state.activeStream?.let { stream ->
                     val kind = stream.kind.takeIf { it != StreamKind.UNKNOWN }?.let { kindTitle(it) }
@@ -712,6 +712,10 @@ private fun WatchPage(viewModel: PlayerViewModel, onSheet: (PlayerSheet) -> Unit
             item(key = "kinds") {
                 KindPicker(state.availableKinds, state.kind, viewModel::switchKind)
             }
+        }
+        if (state.single) {
+            item { Spacer(Modifier.height(8.dp).windowInsetsPadding(WindowInsets.navigationBars)) }
+            return@LazyColumn
         }
         item(key = "episodesTitle") {
             Text(

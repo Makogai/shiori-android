@@ -82,7 +82,7 @@ import mihon.feature.media.tracking.TrackingNotice
 import mihon.feature.media.tracking.TrackingTexts
 import mihon.feature.media.tracking.ui.TrackPromptDialog
 import mihon.feature.media.tracking.ui.TrackSearchDialog
-import mihon.feature.media.tracking.ui.TrackingChips
+import mihon.feature.media.tracking.ui.TrackerSlot
 import mihon.feature.media.tracking.ui.TrackingSheet
 import mihon.feature.media.ui.MediaChips
 import mihon.feature.media.ui.MediaErrorState
@@ -374,9 +374,12 @@ private fun Sheets(
         )
     }
     if (trackingSheet) {
+        val slots = (
+            state.tracks.map { TrackerSlot(it.track.trackerId, it.api?.name.orEmpty(), it) } +
+                state.unlinked.map { TrackerSlot(it.trackerId, it.name, null) }
+            ).sortedBy { TrackerScope.trackerIds(state.kind).indexOf(it.trackerId) }
         TrackingSheet(
-            rows = state.tracks,
-            personalScore = state.personalScore,
+            slots = slots,
             trackerNames = TrackerScope.names(state.kind),
             onStatus = viewModel::setTrackStatus,
             onProgress = viewModel::setTrackProgress,
@@ -388,7 +391,7 @@ private fun Sheets(
             },
             onOpen = { row: TrackRow -> row.track.remoteUrl.takeIf { it.isNotBlank() }?.let(openUrl) },
             onRemove = viewModel::removeTrack,
-            onAdd = if (state.unlinked.isNotEmpty()) viewModel::track else null,
+            onAdd = viewModel::trackWith,
             onDismissRequest = onTrackingDismiss,
         )
     }

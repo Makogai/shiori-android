@@ -202,7 +202,7 @@ fun PlayerTopBar(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            val line = episodeLine(state.episode)
+            val line = if (state.single) "" else episodeLine(state.episode)
             if (line.isNotEmpty()) {
                 Text(
                     text = line,
@@ -259,13 +259,15 @@ fun PlayerCenterControls(
         horizontalArrangement = Arrangement.spacedBy(if (compact) 44.dp else 64.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SideButton(
-            MaterialSymbols.RoundedFilled.SkipPrevious,
-            stringResource(MR.strings.player_previous),
-            state.hasPrevious,
-            compact,
-            onPrevious,
-        )
+        if (!state.single) {
+            SideButton(
+                MaterialSymbols.RoundedFilled.SkipPrevious,
+                stringResource(MR.strings.player_previous),
+                state.hasPrevious,
+                compact,
+                onPrevious,
+            )
+        }
         Box(
             modifier = Modifier
                 .size(size)
@@ -298,13 +300,15 @@ fun PlayerCenterControls(
                 )
             }
         }
-        SideButton(
-            MaterialSymbols.RoundedFilled.SkipNext,
-            stringResource(MR.strings.player_next),
-            hasNext,
-            compact,
-            onNext,
-        )
+        if (!state.single) {
+            SideButton(
+                MaterialSymbols.RoundedFilled.SkipNext,
+                stringResource(MR.strings.player_next),
+                hasNext,
+                compact,
+                onNext,
+            )
+        }
     }
 }
 
@@ -442,12 +446,14 @@ fun PlayerBottomBar(
                         showTitle = titles,
                     )
                     Spacer(Modifier.weight(1f))
-                    ControlLabel(
-                        MaterialSymbols.Rounded.VideoLibrary,
-                        stringResource(MR.strings.player_episodes),
-                        { onSheet(PlayerSheet.EPISODES) },
-                        showTitle = titles,
-                    )
+                    if (!state.single) {
+                        ControlLabel(
+                            MaterialSymbols.Rounded.VideoLibrary,
+                            stringResource(MR.strings.player_episodes),
+                            { onSheet(PlayerSheet.EPISODES) },
+                            showTitle = titles,
+                        )
+                    }
                     ControlLabel(fitIcon(state.fit), fitLabel(state.fit), onCycleFit, showTitle = titles)
                     RoundControl(
                         MaterialSymbols.Rounded.FullscreenExit,
