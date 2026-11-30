@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.view.animation.PathInterpolator
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -57,7 +58,6 @@ import androidx.core.net.toUri
 import androidx.core.splashscreen.SplashScreen
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.util.Consumer
-import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import androidx.interpolator.view.animation.LinearOutSlowInInterpolator
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -570,46 +570,64 @@ class MainActivity : BaseActivity() {
     }
 
     /**
-     * Sets custom splash screen exit animation on devices prior to Android 12.
+     * The launch intro's exit (docs/brand-launch-animation.md in the monorepo): the logo grows 14 % and fades
+     * while the splash fades into the app. Android 12+ has just played the animated icon
+     * (splash_icon_animated); older Android shows the still logo, and its content also slides up a little.
      *
-     * When custom animation is used, status and navigation bar color will be set to transparent and will be restored
-     * after the animation is finished.
+     * Before Android 12 the status and navigation bar color is set to transparent while the custom animation
+     * runs and restored after it.
      */
     @Suppress("Deprecation")
     private fun setSplashScreenExitAnimation(splashScreen: SplashScreen?) {
+        if (splashScreen == null) return
         val root = findViewById<View>(android.R.id.content)
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && splashScreen != null) {
+        val legacy = Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+        if (legacy) {
             window.statusBarColor = Color.TRANSPARENT
             window.navigationBarColor = Color.TRANSPARENT
+        }
 
-            splashScreen.setOnExitAnimationListener { splashProvider ->
-                // For some reason the SplashScreen applies (incorrect) Y translation to the iconView
-                splashProvider.iconView.translationY = 0F
+        splashScreen.setOnExitAnimationListener { splashProvider ->
+            val icon = splashProvider.iconView
+            // For some reason the SplashScreen applies (incorrect) Y translation to the iconView
+            if (legacy) icon.translationY = 0F
 
-                val activityAnim = ValueAnimator.ofFloat(1F, 0F).apply {
+            val logoAnim = ValueAnimator.ofFloat(0F, 1F).apply {
+                interpolator = PathInterpolator(0.4F, 0F, 0.7F, 0.2F)
+                duration = SPLASH_EXIT_LOGO_DURATION
+                addUpdateListener { va ->
+                    val value = va.animatedValue as Float
+                    icon.alpha = 1F - value
+                    icon.scaleX = 1F + 0.14F * value
+                    icon.scaleY = 1F + 0.14F * value
+                }
+            }
+
+            val splashAnim = ValueAnimator.ofFloat(1F, 0F).apply {
+                interpolator = PathInterpolator(0.2F, 0F, 0.2F, 1F)
+                duration = SPLASH_EXIT_ANIM_DURATION
+                startDelay = SPLASH_EXIT_FADE_DELAY
+                addUpdateListener { va ->
+                    val value = va.animatedValue as Float
+                    splashProvider.view.alpha = value
+                }
+                doOnEnd {
+                    splashProvider.remove()
+                }
+            }
+
+            if (legacy) {
+                ValueAnimator.ofFloat(1F, 0F).apply {
                     interpolator = LinearOutSlowInInterpolator()
                     duration = SPLASH_EXIT_ANIM_DURATION
                     addUpdateListener { va ->
                         val value = va.animatedValue as Float
                         root.translationY = value * 16.dpToPx
                     }
-                }
-
-                val splashAnim = ValueAnimator.ofFloat(1F, 0F).apply {
-                    interpolator = FastOutSlowInInterpolator()
-                    duration = SPLASH_EXIT_ANIM_DURATION
-                    addUpdateListener { va ->
-                        val value = va.animatedValue as Float
-                        splashProvider.view.alpha = value
-                    }
-                    doOnEnd {
-                        splashProvider.remove()
-                    }
-                }
-
-                activityAnim.start()
-                splashAnim.start()
+                }.start()
             }
+            logoAnim.start()
+            splashAnim.start()
         }
     }
 
@@ -734,8 +752,11 @@ class MainActivity : BaseActivity() {
 }
 
 // Splash screen
-private const val SPLASH_MIN_DURATION = 500 // ms
+// The animated icon (Android 12+) closes its ring and lights the star by 640 ms; the still one needs less.
+private val SPLASH_MIN_DURATION = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 640 else 500 // ms
 private const val SPLASH_MAX_DURATION = 5000 // ms
-private const val SPLASH_EXIT_ANIM_DURATION = 400L // ms
+private const val SPLASH_EXIT_ANIM_DURATION = 300L // ms
+private const val SPLASH_EXIT_FADE_DELAY = 40L // ms
+private const val SPLASH_EXIT_LOGO_DURATION = 260L // ms
 
 private val MIGRATING_SCREEN_MIN_DURATION = 1.seconds
