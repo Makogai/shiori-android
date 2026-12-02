@@ -13,11 +13,15 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.map
 import mihon.domain.source.health.SourceOperation
 import mihon.feature.media.core.MediaStream
+import mihon.feature.media.core.StreamKind
 import mihon.feature.media.core.StreamOffer
 import mihon.feature.media.core.SubDubChoice
 import mihon.feature.media.download.MediaDownloads
 import mihon.feature.media.runtime.MediaOptions
+import mihon.feature.media.stremio.AnimeStremio
 import mihon.feature.media.stremio.AnimeStremioBridge
+import mihon.feature.media.stremio.KitsuMappingClient
+import mihon.feature.media.stremio.StremioPreferences
 import mihon.feature.media.tracking.MediaTrackingManager
 import mihon.feature.media.tracking.TrackingPlayerHooks
 import mihon.feature.media.tracking.TrackingTexts
@@ -47,43 +51,74 @@ class MediaPlaybackLauncher(
     private val appContext: Context,
     private val downloads: MediaDownloads,
     private val health: SourceHealthMonitor,
+    private val kitsu: KitsuMappingClient,
+    private val stremioPreferences: StremioPreferences,
 ) {
+
+    /**
+     * What the page knows about the anime season it shows: the season row's AniList entry and the episode's number
+     * within that season (when the source counts on from the previous season).
+     */
+    data class AnimeSeasonHint(val anilistId: Long?, val seasonEpisode: Int?)
 
     fun mediaKey(media: Media) = "${media.sourceId}|${media.url}"
 
     /**
      * What the source picker lists for one episode, with the title's sub/dub preference. Anime also gets the streams
-     * of Stremio add-ons that serve anime by Kitsu, MAL or IMDb id, when any is installed.
+     * of the Stremio add-ons on for anime, each asked by the Kitsu (or IMDb) id it takes (`docs/stremio-anime.md`).
      */
-    suspend fun offer(media: Media, episode: MediaEpisode): StreamOffer = coroutineScope {
-        val category = preferences.preferredCategory(mediaKey(media)).get().ifBlank { null }
-        val bridged = async {
-            if (media.kind != MediaKind.ANIME) return@async StreamOffer.EMPTY
-            // Extra streams only: a failing lookup must not cost the source's own list.
-            try {
-                animeAddonOffer(media, episode)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                StreamOffer.EMPTY
+    suspend fun offer(media: Media, episode: MediaEpisode, season: AnimeSeasonHint? = null): StreamOffer =
+        coroutineScope {
+            val category = preferences.preferredCategory(mediaKey(media)).get().ifBlank { null }
+            val bridged = async {
+                if (media.kind != MediaKind.ANIME) return@async StreamOffer.EMPTY
+                // Extra streams only: a failing lookup must not cost the source's own list.
+                try {
+                    animeAddonOffer(media, episode, season)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    StreamOffer.EMPTY
+                }
             }
+            providers.require(media.sourceId).offer(episode.url, MediaOptions(category = category)) + bridged.await()
         }
-        providers.require(media.sourceId).offer(episode.url, MediaOptions(category = category)) + bridged.await()
-    }
 
-    private suspend fun animeAddonOffer(media: Media, episode: MediaEpisode): StreamOffer {
+    private suspend fun animeAddonOffer(
+        media: Media,
+        episode: MediaEpisode,
+        season: AnimeSeasonHint? = null,
+    ): StreamOffer {
+        // Nothing is looked up when no add-on is on for anime.
+        val addons = providers.stremio.streamAddons().filter { stremioPreferences.usesForAnime(it.manifest) }
+        if (addons.isEmpty()) return StreamOffer.EMPTY
         val number =
             episode.episodeNumber.takeIf { it >= 1 && it == Math.floor(it) }?.toInt() ?: return StreamOffer.EMPTY
         val ids = mediaRepository.getExternalIdsByMediaIds(listOf(media.id))[media.id].orEmpty()
             .associate { it.provider to it.externalId }
-        val anilist = ids["anilist"]?.toLongOrNull()
+        // The season the page is on wins over the stored id: Kitsu ids are per season.
+        val anilist = season?.anilistId ?: ids["anilist"]?.toLongOrNull()
         val mal = ids["mal"]?.toLongOrNull()
-        if (anilist == null && mal == null) return StreamOffer.EMPTY
-        val json = showInfo.aniZipJson(anilist, mal) ?: return StreamOffer.EMPTY
-        val bridge = AnimeStremioBridge.parse(json) ?: return StreamOffer.EMPTY
-        val refs = AnimeStremioBridge.videoRefs(bridge, number, movie = media.kind == MediaKind.MOVIE)
-        if (refs.isEmpty() || !providers.stremio.hasStreams(refs)) return StreamOffer.EMPTY
-        return providers.stremio.offer(refs)
+        val kitsuEntry = kitsu.entry(anilist, mal)
+        val aniZip = showInfo.aniZipJson(anilist, mal)?.let(AnimeStremioBridge::parse)
+        val (bridge, movie) = AnimeStremio.ids(
+            known = AnimeStremioBridge.Ids(kitsu = ids["kitsu"]?.toLongOrNull(), mal = mal),
+            kitsu = kitsuEntry,
+            aniZip = aniZip,
+            movie = media.kind == MediaKind.MOVIE,
+        )
+        if (bridge.isEmpty) return StreamOffer.EMPTY
+        // Sources that number episodes on from the previous season: the season row's number, else ani.zip's.
+        val entryEpisode = season?.seasonEpisode ?: bridge.mapper?.resolveSourceNumber(number) ?: number
+        val refs = AnimeStremioBridge.videoRefs(bridge, entryEpisode, movie)
+        if (refs.isEmpty()) return StreamOffer.EMPTY
+        val keys = addons.map { it.key }.toSet()
+        val asked = when (preferences.preferredCategory(mediaKey(media)).get()) {
+            "sub" -> StreamKind.SUB
+            "dub" -> StreamKind.DUB
+            else -> null
+        }
+        return AnimeStremio.classified(providers.stremio.offer(refs) { it.key in keys }, media.title, asked)
     }
 
     /** A JS source's stream lookups feed its source health; Stremio add-ons record their own. */

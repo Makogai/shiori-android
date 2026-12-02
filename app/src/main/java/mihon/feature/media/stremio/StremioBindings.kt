@@ -73,4 +73,9 @@ object StremioBindings {
     @SingleIn(AppScope::class)
     fun providesStremioProvider(addons: StremioAddonManager, client: StremioClient): StremioProvider =
         StremioProvider(addons, client)
+
+    @Provides
+    @SingleIn(AppScope::class)
+    fun providesKitsuMappingClient(context: Context, network: NetworkHelper): KitsuMappingClient =
+        KitsuMappingClient(OkHttpMediaHttp(network.client), File(context.cacheDir, "kitsu-mappings"))
 }

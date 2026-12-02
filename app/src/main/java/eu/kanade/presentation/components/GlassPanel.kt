@@ -15,6 +15,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import eu.kanade.tachiyomi.util.view.TvLocals
+import tachiyomi.presentation.core.util.LocalIsTv
 
 /**
  * The iOS chrome look shared by the reader and the player: floating dark glass panels over content, dark in either
@@ -61,7 +63,9 @@ fun GlassTheme(content: @Composable () -> Unit) {
             onBackground = Color.White,
         ),
     ) {
-        CompositionLocalProvider(LocalContentColor provides Color.White, content = content)
+        CompositionLocalProvider(LocalContentColor provides Color.White) {
+            TvLocals(LocalIsTv.current, content)
+        }
     }
 }
 

@@ -10,6 +10,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,11 +53,20 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -81,9 +91,11 @@ import mihon.icons.materialsymbols.rounded.Subtitles
 import mihon.icons.materialsymbols.rounded.Tune
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.util.LocalIsTv
 import tachiyomi.presentation.core.util.collectAsState as collectPreference
 
 private const val AUTO_HIDE_MS = 4_000L
+private const val TV_SEEK_MS = 10_000L
 
 /** Width from which the player shows the watch page as a side panel next to the video (tablets, desktop). */
 private val WIDE_MIN = 840.dp
@@ -317,6 +329,9 @@ private fun VideoArea(
     val density = LocalDensity.current
     val minimal = mode == VideoMode.PIP
     val fullscreen = mode != VideoMode.PORTRAIT
+    val isTv = LocalIsTv.current
+    val keyFocus = remember { FocusRequester() }
+    val playFocus = remember { FocusRequester() }
 
     val keepVisible = !state.isPlaying || scrubbing || state.phase == PlayerPhase.FAILED
     LaunchedEffect(controlsVisible, keepVisible, interaction) {
@@ -339,7 +354,39 @@ private fun VideoArea(
         onSheet(it)
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black).clipToBounds()) {
+    // On TV the video itself holds focus while the controls are hidden, so the remote seeks and plays instead of
+    // walking focus; with the controls up, the D-pad moves between them as usual.
+    val remote = if (isTv && !minimal) {
+        Modifier
+            .focusRequester(keyFocus)
+            .onPreviewKeyEvent {
+                bump()
+                false
+            }
+            .onKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown || viewModel.state.value.locked) return@onKeyEvent false
+                when (event.key) {
+                    Key.DirectionLeft, Key.DirectionRight -> {
+                        if (controlsVisible) return@onKeyEvent false
+                        viewModel.seekBy(if (event.key == Key.DirectionLeft) -TV_SEEK_MS else TV_SEEK_MS)
+                    }
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                        viewModel.togglePlay()
+                        controlsVisible = true
+                    }
+                    Key.DirectionUp, Key.DirectionDown -> {
+                        if (controlsVisible) return@onKeyEvent false
+                        controlsVisible = true
+                    }
+                    else -> return@onKeyEvent false
+                }
+                true
+            }
+            .focusable()
+    } else {
+        Modifier
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black).clipToBounds().then(remote)) {
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             val (width, height) = PlayerGestures.videoSize(
                 constraints.maxWidth,
@@ -353,6 +400,12 @@ private fun VideoArea(
         }
 
         val showChrome = controlsVisible && !state.locked && !minimal && state.phase != PlayerPhase.FAILED
+        if (isTv && !minimal) {
+            LaunchedEffect(showChrome) {
+                withFrameNanos {}
+                if (showChrome) playFocus.requestFocus() else keyFocus.requestFocus()
+            }
+        }
         val subtitleInset = when {
             minimal -> 8.dp
             showChrome && fullscreen -> 130.dp
@@ -464,6 +517,7 @@ private fun VideoArea(
                         viewModel.next()
                     },
                     modifier = Modifier.align(Alignment.Center),
+                    playFocus = playFocus.takeIf { isTv },
                 )
             }
         }

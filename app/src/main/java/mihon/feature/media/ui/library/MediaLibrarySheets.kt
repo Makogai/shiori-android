@@ -34,6 +34,7 @@ import tachiyomi.presentation.core.components.GroupedRow
 import tachiyomi.presentation.core.components.GroupedSwitchRow
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.theme.GroupedSection
+import tachiyomi.presentation.core.theme.GroupedSectionFooter
 
 /**
  * Set categories on the selected titles: a category every title has is checked, one only some have shows a dash and
@@ -138,10 +139,13 @@ fun MediaLibraryDisplaySheet(
     descending: Boolean,
     showCounts: Boolean,
     showContinue: Boolean,
+    /** "Group anime seasons"; null hides it (Movies & TV). */
+    groupSeasons: Boolean?,
     onSort: (MediaLibrarySort) -> Unit,
     onDescending: (Boolean) -> Unit,
     onShowCounts: (Boolean) -> Unit,
     onShowContinue: (Boolean) -> Unit,
+    onGroupSeasons: (Boolean) -> Unit,
     onEditCategories: () -> Unit,
     onDismissRequest: () -> Unit,
 ) {
@@ -195,6 +199,16 @@ fun MediaLibraryDisplaySheet(
                     checked = showCounts,
                     onCheckedChange = onShowCounts,
                 )
+            }
+            if (groupSeasons != null) {
+                GroupedSection {
+                    GroupedSwitchRow(
+                        title = stringResource(MR.strings.media_library_group_seasons),
+                        checked = groupSeasons,
+                        onCheckedChange = onGroupSeasons,
+                    )
+                }
+                GroupedSectionFooter(stringResource(MR.strings.media_library_group_seasons_footer))
             }
             GroupedSection {
                 GroupedRow(

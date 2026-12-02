@@ -44,6 +44,12 @@ import mihon.feature.media.runtime.MediaOptions
 import mihon.feature.media.runtime.MediaSourceHost
 import mihon.feature.media.runtime.MediaSourceInfo
 import mihon.feature.media.runtime.MediaSourceManager
+import mihon.feature.media.seasons.AnimeSeason
+import mihon.feature.media.seasons.AnimeSeasonFinder
+import mihon.feature.media.seasons.AnimeSeasonList
+import mihon.feature.media.seasons.AnimeSeasonSourceMap
+import mihon.feature.media.seasons.AnimeSeasons
+import mihon.feature.media.seasons.AnimeSeasonsStore
 import mihon.feature.media.stremio.StremioLibrary
 import mihon.feature.media.stremio.StremioRef
 import mihon.feature.media.tracking.CatchUp
@@ -55,9 +61,11 @@ import mihon.feature.media.ui.MediaPreferences
 import mihon.feature.media.ui.library.MediaCategoryEditor
 import mihon.feature.media.ui.library.MediaLibraryEntry
 import mihon.feature.media.ui.library.MediaLibraryGrouping
+import mihon.feature.media.ui.library.formatNumber
 import shiori.domain.media.model.Media
 import shiori.domain.media.model.MediaCategory
 import shiori.domain.media.model.MediaEpisode
+import shiori.domain.media.model.MediaExternalId
 import shiori.domain.media.model.MediaKind
 import shiori.domain.media.model.MediaSources
 import shiori.domain.media.repository.MediaCategoryRepository
@@ -128,6 +136,8 @@ data class EpisodeRow(
 class MediaDetailViewModel(
     @Assisted private val sourceId: Long,
     @Assisted private val url: String,
+    /** The AniList entry the season row switched to; trusted over a title lookup (docs/anime-seasons.md). */
+    @Assisted private val seasonAnilistId: Long?,
     private val manager: MediaSourceManager,
     private val mediaRepository: MediaRepository,
     private val episodeRepository: MediaEpisodeRepository,
@@ -140,13 +150,16 @@ class MediaDetailViewModel(
     private val providers: MediaProviders,
     private val categoryRepository: MediaCategoryRepository,
     private val mediaDownloads: MediaDownloads,
+    private val seasonsStore: AnimeSeasonsStore,
+    private val seasonFinder: AnimeSeasonFinder,
+    private val seasonSources: AnimeSeasonSourceMap,
 ) : ViewModel() {
 
     @AssistedFactory
     @ManualViewModelAssistedFactoryKey
     @ContributesIntoMap(AppScope::class)
     interface Factory : ManualViewModelAssistedFactory {
-        fun create(sourceId: Long, url: String): MediaDetailViewModel
+        fun create(sourceId: Long, url: String, seasonAnilistId: Long?): MediaDetailViewModel
     }
 
     data class State(
@@ -181,7 +194,57 @@ class MediaDetailViewModel(
         /** The categories sheet: every category, and the entry's. */
         val categories: List<MediaCategory> = emptyList(),
         val categoryIds: List<Long> = emptyList(),
+        /** The AniList entry the season row opened this page for. */
+        val seasonAnilistId: Long? = null,
+        /** The franchise's season row (anime with an AniList id); null until looked up or without one. */
+        val franchise: AnimeSeasonList? = null,
+        val seasonSearching: Long? = null,
+        /** The season this source doesn't have, for the "Not on <source>" card. */
+        val seasonMissing: AnimeSeason? = null,
+        val seasonSearchingOthers: Boolean = false,
     ) {
+        /** The source's AniList id, the one the season row opened the page for, else what the info lookup found. */
+        val currentAnilistId: Long? get() = detail?.anilistId ?: seasonAnilistId ?: info?.anilist?.id
+
+        /** Anime whose franchise has two seasons or more (Stremio never gets a row). */
+        val showsSeasonRow: Boolean
+            get() {
+                val id = currentAnilistId ?: return false
+                return kind == MediaKind.ANIME && franchise?.isShown(id) == true
+            }
+
+        /** "Season 2 of 3" for the header; null for extras and single seasons. */
+        val seasonHeader: AnimeSeasonList.Header?
+            get() = currentAnilistId?.takeIf { showsSeasonRow }?.let { franchise?.header(it) }
+
+        /** What the page subtracts from the source's numbers when it counts on from the previous season. */
+        val episodeOffset: Double
+            get() {
+                val franchise = franchise ?: return 0.0
+                val season = currentAnilistId?.takeIf { showsSeasonRow }?.let(franchise::season) ?: return 0.0
+                if (!season.isMain) return 0.0
+                return AnimeSeasons.episodeOffset(
+                    episodes.map { it.number },
+                    season.episodes,
+                    franchise.priorEpisodes(season.id),
+                ).toDouble()
+            }
+
+        /**
+         * [row] as the page shows it, renumbered within its season ("Episode 25" reads "Episode 1"); storage,
+         * tracking and the player keep the source's numbers.
+         */
+        fun displayed(row: EpisodeRow, offset: Double = episodeOffset): EpisodeRow {
+            if (offset <= 0 || row.number <= offset) return row
+            val number = row.number - offset
+            val old = formatNumber(row.number)
+            val name = row.title?.trim()
+            val genericTitle = name.equals("episode $old", ignoreCase = true) || name == "EP $old" || name == old
+            return row.copy(
+                number = number,
+                title = if (genericTitle) "Episode ${formatNumber(number)}" else row.title,
+            )
+        }
         val seasons: List<Double> get() = episodes.map { it.season }.filter { it > 0 }.distinct().sorted()
 
         /** The picked season, else the one to resume in, else the first. */
@@ -231,7 +294,8 @@ class MediaDetailViewModel(
             val aniZip = info?.episodeExtras.orEmpty()
             val videos = info?.cinemeta?.videos.orEmpty()
             val tmdbRatings = info?.tmdbEpisodeRatings.orEmpty()
-            return visibleEpisodes.map { row ->
+            val offset = episodeOffset
+            return visibleEpisodes.map { displayed(it, offset) }.map { row ->
                 val whole = row.number.toInt().takeIf { it.toDouble() == row.number }
                 val code = whole?.let { row.season.toInt().coerceAtLeast(1) to it }
                 val fromTmdb = code?.let { tmdbRatings[it] }?.let { EpisodeExtra(rating = it) }
@@ -283,6 +347,7 @@ class MediaDetailViewModel(
                 },
                 display = displayStore.get(key),
                 displayIsOwn = displayStore.hasOwn(key),
+                seasonAnilistId = seasonAnilistId,
             )
         }
         viewModelScope.launch { tracking.revision.collect { refreshTracking() } }
@@ -365,6 +430,7 @@ class MediaDetailViewModel(
         val media = sync.store(sourceId, url, detail, providerInfo, remoteEpisodes, favorite)
         synced = true
         observe(media)
+        if (current == null) writeSeasonIds(media)
         media
     }
 
@@ -372,14 +438,17 @@ class MediaDetailViewModel(
         if (_state.value.info != null || _state.value.infoLoading) return
         _state.update { it.copy(infoLoading = true) }
         viewModelScope.launch {
+            // The source's, the season row's or the stored id, never a title lookup.
+            var trusted: Long? = null
             val info = try {
                 if (isAnime()) {
                     val ids = _state.value.media?.let { media ->
                         mediaRepository.getExternalIdsByMediaIds(listOf(media.id))[media.id].orEmpty()
                             .associate { it.provider to it.externalId }
                     }.orEmpty()
+                    trusted = detail.anilistId ?: seasonAnilistId ?: ids["anilist"]?.toLongOrNull()
                     showInfo.anime(
-                        anilistId = detail.anilistId ?: ids["anilist"]?.toLongOrNull(),
+                        anilistId = trusted,
                         malId = detail.malId ?: ids["mal"]?.toLongOrNull(),
                         title = detail.item.title.ifBlank { null },
                     )
@@ -402,6 +471,77 @@ class MediaDetailViewModel(
                 null
             }
             _state.update { it.copy(info = info ?: ShowInfo(), infoLoading = false) }
+            if (isAnime() && !isStremio) loadSeasons(trusted)
+        }
+    }
+
+    /**
+     * The season row from the cache straight away, then fresh from AniList. [trusted] is remembered as this page's
+     * entry on its source.
+     */
+    private suspend fun loadSeasons(trusted: Long?) {
+        val id = _state.value.currentAnilistId ?: return
+        if (_state.value.franchise?.season(id) == null) {
+            val cached = seasonsStore.cached(id)
+            _state.update { it.copy(franchise = cached) }
+        }
+        if (trusted == id) {
+            val state = _state.value
+            val title = state.detail?.item?.title?.ifBlank { null } ?: state.media?.title.orEmpty()
+            val cover = state.detail?.item?.cover ?: state.media?.thumbnailUrl
+            seasonSources.remember(sourceId, id, AnimeSeasonSourceMap.Hit(url, title, cover))
+            state.media?.let { writeSeasonIds(it) }
+        }
+        val list = seasonsStore.seasons(id) ?: return
+        if (list.season(id) != null) _state.update { it.copy(franchise = list) }
+    }
+
+    /** A page the season row opened writes the AniList (and MAL) id it was opened for when the entry has none. */
+    private suspend fun writeSeasonIds(media: Media) {
+        val id = seasonAnilistId?.takeIf { it == _state.value.currentAnilistId } ?: return
+        val ids = mediaRepository.getExternalIdsByMediaIds(listOf(media.id))[media.id].orEmpty()
+        if (ids.any { it.provider == "anilist" }) return
+        mediaRepository.upsertExternalId(MediaExternalId(media.id, "anilist", id.toString()))
+        val mal = _state.value.franchise?.season(id)?.malId ?: _state.value.info?.anilist?.malId
+        mal?.let { mediaRepository.upsertExternalId(MediaExternalId(media.id, "mal", it.toString())) }
+    }
+
+    /** The season's entry on this page's source (remembered, else searched); null marks it missing. */
+    suspend fun findSeason(season: AnimeSeason): AnimeSeasonSourceMap.Hit? {
+        val state = _state.value
+        val franchise = state.franchise ?: return null
+        if (season.id == state.currentAnilistId || state.seasonSearching != null) return null
+        _state.update { it.copy(seasonMissing = null, seasonSearching = season.id) }
+        val hit = try {
+            seasonFinder.find(season, franchise, sourceId)
+        } finally {
+            _state.update { it.copy(seasonSearching = null) }
+        }
+        if (hit == null) _state.update { it.copy(seasonMissing = season) }
+        return hit
+    }
+
+    /** "Search other sources": the Relations tab's finder over every installed anime source. */
+    suspend fun findSeasonElsewhere(season: AnimeSeason): RelationFinder.Match? {
+        if (_state.value.seasonSearchingOthers) return null
+        _state.update { it.copy(seasonSearchingOthers = true) }
+        val relation = ShowRelation(
+            anilistId = season.id,
+            malId = season.malId,
+            relation = "SEQUEL",
+            type = "ANIME",
+            title = season.englishTitle ?: season.title,
+            altTitle = season.title.takeIf { season.englishTitle != null },
+            cover = season.cover,
+            format = season.format,
+            status = null,
+            year = season.year,
+            episodes = season.episodes,
+        )
+        return try {
+            relationFinder.find(relation, null)
+        } finally {
+            _state.update { it.copy(seasonSearchingOthers = false) }
         }
     }
 
@@ -507,7 +647,15 @@ class MediaDetailViewModel(
     suspend fun streams(row: EpisodeRow): StreamOffer {
         val media = store(null)
         val episode = episodeFor(row) ?: throw IllegalStateException("No episode")
-        return launcher.offer(media, episode)
+        // Stremio add-ons take ids per season: the season row's entry and the episode's number within it.
+        val state = _state.value
+        val offset = state.episodeOffset
+        val seasonEpisode = (episode.episodeNumber - offset).takeIf { offset > 0 && it >= 1 }?.toInt()
+        return launcher.offer(
+            media,
+            episode,
+            MediaPlaybackLauncher.AnimeSeasonHint(state.currentAnilistId, seasonEpisode),
+        )
     }
 
     private fun isAnime(): Boolean = _state.value.media?.kind?.let { it == MediaKind.ANIME }

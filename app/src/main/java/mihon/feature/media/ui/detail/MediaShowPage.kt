@@ -49,6 +49,9 @@ import mihon.feature.media.core.ShowPerson
 import mihon.feature.media.core.ShowRelation
 import mihon.feature.media.download.MediaDownloadItem
 import mihon.feature.media.download.ui.MovieDownloadButton
+import mihon.feature.media.seasons.AnimeSeasonRowActions
+import mihon.feature.media.seasons.AnimeSeasonRowModel
+import mihon.feature.media.seasons.animeSeasonItems
 import mihon.feature.media.tracking.tv.TvRec
 import mihon.feature.media.ui.library.remainingText
 import mihon.feature.titles.TitleKind
@@ -210,6 +213,8 @@ fun ShowPage(
     searchOpen: Boolean,
     selectedTab: String,
     onSelectTab: (ShowTab) -> Unit,
+    seasonRow: AnimeSeasonRowModel?,
+    seasonActions: AnimeSeasonRowActions,
     downloads: Map<Long, MediaDownloadItem> = emptyMap(),
 ) {
     val kind = state.showKind
@@ -243,7 +248,15 @@ fun ShowPage(
     val selected = ShowTab.valueOf(selectedTab).takeIf { it in tabs } ?: tabs.first()
     val showTabs = ShowTabs(tabs, selected, onSelectTab)
     var castExpanded by rememberSaveable { mutableStateOf(false) }
-    val rows = remember(state.episodes, state.season, state.info, state.sourceExtras, state.display, state.query) {
+    val rows = remember(
+        state.episodes,
+        state.season,
+        state.info,
+        state.sourceExtras,
+        state.display,
+        state.query,
+        state.franchise,
+    ) {
         EpisodeDisplay.apply(state.decorated(), state.display, state.query)
     }
     val genres = anilist?.genres.orEmpty().ifEmpty { info?.cinemeta?.genres.orEmpty() }
@@ -269,7 +282,11 @@ fun ShowPage(
                 topPadding = scope.barHeight,
             )
         }
-        if (movie) movieItems(state, actions, downloads, episodeActions)
+        if (movie) {
+            movieItems(state, actions, downloads, episodeActions)
+            // An anime film that is one of a franchise's extras switches back from here.
+            animeSeasonItems(seasonRow, seasonActions)
+        }
         item(key = "actions") { ShowActionRow(actionTiles(state, kind, trailer, actions)) }
         (detail?.description?.ifBlank { null } ?: anilist?.description)?.let { description ->
             item(key = "description") { ShowDescription(description) }
@@ -277,6 +294,7 @@ fun ShowPage(
         if (genres.isNotEmpty()) item(key = "genreChips") { GenreChips(genres) }
         item(key = "tabsGap") { Box(Modifier.height(14.dp)) }
         showTabs(scope, showTabs)
+        if (selected == ShowTab.EPISODES) animeSeasonItems(seasonRow, seasonActions)
         when (selected) {
             ShowTab.EPISODES -> episodeItems(
                 EpisodesTabModel(
@@ -469,7 +487,12 @@ private fun animeFacts(state: MediaDetailViewModel.State): List<ShowFact> {
     ).joinToString(" · ")
     val status = AniListShowClient.humanize(anilist?.status) ?: detail?.status?.takeIf { it != "unknown" }
     val studio = anilist?.studios?.firstOrNull() ?: detail?.studios?.firstOrNull()
+    val season = state.seasonHeader?.let { header ->
+        val text = stringResource(MR.strings.media_anime_season_of, header.number, header.total)
+        header.part?.let { "$text · ${stringResource(MR.strings.media_anime_season_part, it)}" } ?: text
+    }
     return listOfNotNull(
+        season?.let { ShowFact(MaterialSymbols.Rounded.VideoLibrary, it) },
         firstLine.ifEmpty { null }?.let { ShowFact(MaterialSymbols.Rounded.CalendarMonth, it) },
         status?.let { ShowFact(statusIcon(anilist?.status ?: detail?.status), it) },
         studio?.let { ShowFact(MaterialSymbols.RoundedFilled.Brush, it) },

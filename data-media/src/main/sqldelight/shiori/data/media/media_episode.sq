@@ -80,3 +80,6 @@ UPDATE media_episode SET
     position_ms = :positionMs,
     duration_ms = :durationMs
 WHERE id = :id;
+
+deleteByIds:
+DELETE FROM media_episode WHERE id IN :ids;

@@ -1,5 +1,6 @@
 package mihon.feature.media.ui.library
 
+import mihon.feature.media.seasons.SeasonBadge
 import mihon.feature.media.tracking.TrackBadge
 import mihon.feature.media.ui.MediaLibrarySort
 import mihon.feature.media.ui.MediaMode
@@ -27,6 +28,10 @@ data class MediaLibraryEntry(
     val categoryIds: List<Long>,
     /** The poster's tracker dot. */
     val trackBadge: TrackBadge? = null,
+    /** "Continue S2 · E5" on a franchise card (Group anime seasons). */
+    val seasonBadge: SeasonBadge? = null,
+    /** The library entries a franchise card stands for, itself included; empty when not grouped. */
+    val groupedIds: List<Long> = emptyList(),
 ) {
     val progress: Float get() = if (total == 0) 0f else seen.toFloat() / total
 

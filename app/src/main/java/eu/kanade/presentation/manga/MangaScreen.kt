@@ -93,6 +93,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.theme.groupedRow
 import tachiyomi.presentation.core.theme.separator
 import tachiyomi.presentation.core.util.shouldExpandFAB
+import tachiyomi.presentation.core.util.tvInitialFocus
 import tachiyomi.source.local.isLocal
 import kotlin.time.Instant
 
@@ -357,7 +358,7 @@ private fun MangaScreenSmallImpl(
                     if (state.hasReadChapters) MR.strings.action_resume else MR.strings.action_start,
                 ),
                 onClick = onContinueReading,
-                modifier = Modifier.animateFloatingActionButton(
+                modifier = Modifier.then(tvInitialFocus(isFABVisible)).animateFloatingActionButton(
                     visible = isFABVisible,
                     alignment = Alignment.BottomCenter,
                 ),
@@ -593,7 +594,7 @@ fun MangaScreenLargeImpl(
                     if (state.hasReadChapters) MR.strings.action_resume else MR.strings.action_start,
                 ),
                 onClick = onContinueReading,
-                modifier = Modifier.animateFloatingActionButton(
+                modifier = Modifier.then(tvInitialFocus(isFABVisible)).animateFloatingActionButton(
                     visible = isFABVisible,
                     alignment = Alignment.BottomCenter,
                 ),

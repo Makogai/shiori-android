@@ -96,6 +96,12 @@ class MediaPreferences(
     val libraryShowCounts: Preference<Boolean> = preferenceStore.getBoolean("pref_media_library_counts", true)
 
     val libraryShowContinue: Preference<Boolean> = preferenceStore.getBoolean("pref_media_library_continue", true)
+
+    /** One card per anime franchise in the library (docs/anime-seasons.md, section 5). */
+    val libraryGroupSeasons: Preference<Boolean> = preferenceStore.getBoolean("pref_media_library_group_seasons", false)
+
+    /** Whether the anime season row shows the movies and specials, app-wide. */
+    val animeSeasonExtras: Preference<Boolean> = preferenceStore.getBoolean("pref_media_anime_season_extras", false)
 }
 
 /** How a media library category orders its titles. */

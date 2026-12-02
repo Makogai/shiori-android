@@ -83,6 +83,10 @@ class MediaEpisodeRepositoryImpl(
         )
     }
 
+    override suspend fun delete(ids: List<Long>) {
+        if (ids.isNotEmpty()) database.media_episodeQueries.deleteByIds(ids)
+    }
+
     override suspend fun updateProgress(id: Long, seen: Boolean, positionMs: Long, durationMs: Long) {
         database.media_episodeQueries.updateProgress(
             seen = seen,

@@ -58,6 +58,7 @@ import mihon.app.di.appGraph
 import mihon.feature.media.core.AniSkipClient
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.util.isTelevision
 import tachiyomi.presentation.core.i18n.stringResource as composeString
 
 /**
@@ -178,6 +179,8 @@ class PlayerActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A TV is wide enough for the episodes panel, but there the video should fill the screen.
+        if (isTelevision()) playerWindow.panelHidden = true
         sessionKey = intent.getStringExtra(PlaybackSessionHolder.EXTRA_KEY)
         if (PlaybackSessionHolder.get(sessionKey) == null) {
             // The session (lambdas) died with the process; the caller's screen reloads on its own.

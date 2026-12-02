@@ -7,6 +7,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
+import mihon.feature.media.core.StreamKind
+import mihon.feature.media.core.SubDubChoice
 import mihon.feature.media.runtime.MediaDetail
 import mihon.feature.media.runtime.MediaSourceInfo
 import mihon.feature.media.stremio.StremioRef
@@ -84,21 +86,48 @@ class MediaSync(
         val diff = diff(mediaId, stored, remote, now)
         if (diff.inserts.isNotEmpty()) episodeRepository.insert(diff.inserts)
         diff.updates.forEach { episodeRepository.update(it) }
+        diff.progress.forEach { episodeRepository.updateProgress(it.id, it.seen, it.positionMs, it.durationMs) }
+        if (diff.deletes.isNotEmpty()) episodeRepository.delete(diff.deletes)
         return MediaUpdates.newInserts(stored, diff.inserts)
     }
 
-    data class Diff(val inserts: List<MediaEpisode>, val updates: List<MediaEpisode>)
+    data class Diff(
+        val inserts: List<MediaEpisode>,
+        val updates: List<MediaEpisode>,
+        /** Duplicate rows (same episode under a sub and a dub address) folded into the kept one. */
+        val deletes: List<Long> = emptyList(),
+        /** Kept rows that took over a deleted duplicate's progress. */
+        val progress: List<MediaEpisode> = emptyList(),
+    )
 
     companion object {
 
-        /** New episodes by URL and refreshed metadata for known ones; progress is never touched. */
+        /** The episode's identity whatever sub/dub kind its address carries (`anikoto://dub/1/2` = `…/sub/1/2`). */
+        fun episodeKey(url: String): String = SubDubChoice.episodeUrl(url, StreamKind.SUB)
+
+        /** New episodes by sub/dub-agnostic address and refreshed metadata for known ones; progress is never lost. */
         fun diff(mediaId: Long, stored: List<MediaEpisode>, remote: List<RemoteEpisode>, now: Long): Diff {
-            val byUrl = stored.associateBy { it.url }
+            // Stored duplicates of one episode: keep the one with the most progress, fold the others into it.
+            val deletes = mutableListOf<Long>()
+            val progress = mutableListOf<MediaEpisode>()
+            val byKey = stored.groupBy { episodeKey(it.url) }.mapValues { (_, rows) ->
+                if (rows.size == 1) return@mapValues rows[0]
+                val keep = rows.maxWith(compareBy<MediaEpisode>({ it.seen }, { it.positionMs }, { -it.id }))
+                deletes += rows.filter { it.id != keep.id }.map { it.id }
+                val seen = rows.any { it.seen }
+                if (seen != keep.seen) {
+                    val merged = keep.copy(seen = seen)
+                    progress += merged
+                    merged
+                } else {
+                    keep
+                }
+            }
             val inserts = mutableListOf<MediaEpisode>()
             val updates = mutableListOf<MediaEpisode>()
-            remote.distinctBy { it.url }.forEachIndexed { index, episode ->
+            remote.distinctBy { episodeKey(it.url) }.forEachIndexed { index, episode ->
                 val fresh = fromRemote(mediaId, episode, index, now)
-                val known = byUrl[episode.url]
+                val known = byKey[episodeKey(episode.url)]
                 if (known == null) {
                     inserts += fresh
                 } else {
@@ -114,7 +143,7 @@ class MediaSync(
                     if (merged != known) updates += merged
                 }
             }
-            return Diff(inserts, updates)
+            return Diff(inserts, updates, deletes, progress)
         }
 
         fun fromRemote(mediaId: Long, episode: RemoteEpisode, index: Int, now: Long) =

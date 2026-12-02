@@ -36,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -253,6 +255,7 @@ fun PlayerCenterControls(
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
+    playFocus: FocusRequester? = null,
 ) {
     val size = if (compact) 52.dp else 64.dp
     Row(
@@ -274,6 +277,7 @@ fun PlayerCenterControls(
                 .size(size)
                 .readerGlass(CircleShape, tint = 0.35f)
                 .background(ControlFill)
+                .then(if (playFocus != null) Modifier.focusRequester(playFocus) else Modifier)
                 .clickable(role = Role.Button, onClick = onTogglePlay),
             contentAlignment = Alignment.Center,
         ) {

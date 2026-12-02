@@ -100,4 +100,20 @@ class MediaSyncTest {
         val groups = StreamGroups.group(streams) { "Server $it" }
         groups.map { it.name to it.streams.size } shouldBe listOf("HD-1" to 2, "Server 1" to 1, "Vidstream" to 1)
     }
+
+    @Test
+    fun `a dub address of a stored sub episode is the same episode, and stored duplicates are merged`() {
+        val sub = MediaEpisode.create(
+            "anikoto://sub/874/1",
+            "E1",
+        ).copy(id = 1, mediaId = 9, episodeNumber = 1.0, seen = true)
+        val dupe = MediaEpisode.create("anikoto://dub/874/1", "E1").copy(id = 2, mediaId = 9, episodeNumber = 1.0)
+        val dubRemote = remote(1).copy(url = "anikoto://dub/874/1")
+        val diff = MediaSync.diff(9, listOf(sub, dupe), listOf(dubRemote), 77)
+        diff.inserts shouldBe emptyList()
+        diff.deletes shouldBe listOf(2L)
+        val fresh = MediaSync.diff(9, listOf(sub), listOf(dubRemote), 77)
+        fresh.inserts shouldBe emptyList()
+        fresh.deletes shouldBe emptyList()
+    }
 }

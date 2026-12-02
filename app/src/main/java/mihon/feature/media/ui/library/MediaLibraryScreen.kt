@@ -68,6 +68,7 @@ import eu.kanade.presentation.components.tabRootScrollBehavior
 import eu.kanade.tachiyomi.ui.home.HomeScreen
 import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
+import mihon.feature.media.seasons.SeasonBadge
 import mihon.feature.media.tracking.ui.TrackBadgeDot
 import mihon.feature.media.ui.MediaMode
 import mihon.feature.media.ui.MediaPosterCell
@@ -124,6 +125,7 @@ fun MediaLibraryScreen(mode: MediaMode) {
     val descending by prefs.librarySortDescending.collectAsState()
     val showCounts by prefs.libraryShowCounts.collectAsState()
     val showContinue by prefs.libraryShowContinue.collectAsState()
+    val groupSeasons by prefs.libraryGroupSeasons.collectAsState()
     val launcher = graph.mediaPlaybackLauncher
     val refreshing by remember { MediaUpdateJob.isRunning(context) }.collectAsState(initial = false)
 
@@ -152,7 +154,11 @@ fun MediaLibraryScreen(mode: MediaMode) {
     val toggle: (MediaLibraryEntry) -> Unit = { entry ->
         selection = if (entry.media.id in selection) selection - entry.media.id else selection + entry.media.id
     }
-    val continueWatching = remember(entries) { MediaLibraryGrouping.continueWatching(entries) }
+    val continueWatching = remember(state.ungrouped, mode, tvFilter) {
+        MediaLibraryGrouping.continueWatching(
+            state.ungrouped.filter { MediaLibraryGrouping.matches(it.media, mode, tvFilter) },
+        )
+    }
     val current = tabs.getOrNull(selectedTab.coerceIn(0, (tabs.size - 1).coerceAtLeast(0)))
 
     val play: (MediaLibraryEntry) -> Unit = { entry ->
@@ -278,6 +284,7 @@ fun MediaLibraryScreen(mode: MediaMode) {
                             progress = entry.progress,
                             badge = entry.newEpisodes,
                             badgeDescription = badgeDescription,
+                            subtitle = entry.seasonBadge?.let { seasonBadgeText(it) },
                             onClick = { if (selection.isEmpty()) open(entry) else toggle(entry) },
                             onLongClick = { toggle(entry) },
                             overlay = {
@@ -312,14 +319,24 @@ fun MediaLibraryScreen(mode: MediaMode) {
             descending = descending,
             showCounts = showCounts,
             showContinue = showContinue,
+            groupSeasons = groupSeasons.takeIf { mode == MediaMode.ANIME },
             onSort = { prefs.librarySort.set(it) },
             onDescending = { prefs.librarySortDescending.set(it) },
             onShowCounts = { prefs.libraryShowCounts.set(it) },
             onShowContinue = { prefs.libraryShowContinue.set(it) },
+            onGroupSeasons = { prefs.libraryGroupSeasons.set(it) },
             onEditCategories = { navigator.push(MediaCategoriesScreen()) },
             onDismissRequest = { displaySheet = false },
         )
     }
+}
+
+/** A franchise card's line: "Continue S2 · E5", "Start S2", "S2 · Watched". */
+@Composable
+private fun seasonBadgeText(badge: SeasonBadge): String = when (badge.kind) {
+    SeasonBadge.Kind.CONTINUE -> stringResource(MR.strings.media_season_badge_continue, badge.label, badge.nextEpisode)
+    SeasonBadge.Kind.START -> stringResource(MR.strings.media_season_badge_start, badge.label)
+    SeasonBadge.Kind.WATCHED -> stringResource(MR.strings.media_season_badge_watched, badge.label)
 }
 
 /** A selected poster: a light wash and a check in the corner. */

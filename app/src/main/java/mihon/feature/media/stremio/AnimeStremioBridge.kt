@@ -15,11 +15,13 @@ import mihon.feature.media.core.EpisodeMapper
 object AnimeStremioBridge {
 
     data class Ids(
-        val kitsu: Long?,
-        val mal: Long?,
-        val imdb: String?,
-        val mapper: EpisodeMapper?,
-    )
+        val kitsu: Long? = null,
+        val mal: Long? = null,
+        val imdb: String? = null,
+        val mapper: EpisodeMapper? = null,
+    ) {
+        val isEmpty: Boolean get() = kitsu == null && mal == null && imdb == null
+    }
 
     fun parse(aniZipJson: String): Ids? {
         val root = runCatching { Json.parseToJsonElement(aniZipJson).jsonObject }.getOrNull() ?: return null

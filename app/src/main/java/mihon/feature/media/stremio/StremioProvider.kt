@@ -72,11 +72,15 @@ class StremioProvider(
     }
 
     /**
-     * Streams for the first of [refs] each add-on answers (one request per add-on), in add-on order. A slow or
-     * failing add-on adds nothing.
+     * Streams for the first of [refs] each add-on answers (one request per add-on), in add-on order; [only] narrows
+     * the add-ons asked (anime: those on for anime). A slow or failing add-on adds nothing.
      */
-    suspend fun offer(refs: List<StremioRef>): StreamOffer = coroutineScope {
-        val requests = addons.enabled().filter { it.manifest.has("stream") }.mapNotNull { addon ->
+    suspend fun offer(
+        refs: List<StremioRef>,
+        only: ((InstalledAddon) -> Boolean)? = null,
+    ): StreamOffer = coroutineScope {
+        val asked = addons.enabled().filter { it.manifest.has("stream") && only?.invoke(it) != false }
+        val requests = asked.mapNotNull { addon ->
             refs.firstOrNull { addon.manifest.answers("stream", it.type, it.id) }?.let { addon to it }
         }
         requests.map { (addon, ref) ->
@@ -95,6 +99,9 @@ class StremioProvider(
             }
         }.awaitAll().fold(StreamOffer.EMPTY, StreamOffer::plus)
     }
+
+    /** Enabled stream add-ons, in the user's order. */
+    suspend fun streamAddons(): List<InstalledAddon> = addons.enabled().filter { it.manifest.has("stream") }
 
     /** Whether any enabled add-on would answer stream requests for one of [refs]. */
     suspend fun hasStreams(refs: List<StremioRef>): Boolean = addons.enabled().any { addon ->

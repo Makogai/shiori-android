@@ -17,6 +17,9 @@ interface MediaEpisodeRepository {
 
     suspend fun update(episode: MediaEpisode)
 
+    /** Removes episode rows (duplicates merged by sync). */
+    suspend fun delete(ids: List<Long>) {}
+
     suspend fun updateProgress(id: Long, seen: Boolean, positionMs: Long, durationMs: Long)
 
     suspend fun getHistoryByMediaIds(mediaIds: List<Long>): Map<Long, List<MediaHistory>>

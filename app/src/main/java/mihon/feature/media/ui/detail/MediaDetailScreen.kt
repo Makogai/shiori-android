@@ -76,6 +76,8 @@ import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
 import mihon.feature.media.core.MediaStream
 import mihon.feature.media.runtime.ChallengeRequired
+import mihon.feature.media.seasons.AnimeSeasonRowActions
+import mihon.feature.media.seasons.AnimeSeasonRowModel
 import mihon.feature.media.tracking.TrackRow
 import mihon.feature.media.tracking.TrackerScope
 import mihon.feature.media.tracking.TrackingNotice
@@ -104,6 +106,7 @@ import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.presentation.core.theme.card
+import tachiyomi.presentation.core.util.tvInitialFocus
 
 /** A media entry from a source: the show page (see docs/media-show-page.md). */
 class MediaDetailScreen(
@@ -111,6 +114,8 @@ class MediaDetailScreen(
     private val url: String,
     private val title: String? = null,
     private val cover: String? = null,
+    /** The AniList entry the anime season row switched to (docs/anime-seasons.md). */
+    private val seasonAnilistId: Long? = null,
 ) : Screen() {
 
     @Composable
@@ -118,8 +123,9 @@ class MediaDetailScreen(
         val navigator = LocalNavigator.currentOrThrow
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
+        val haptic = LocalHapticFeedback.current
         val viewModel = assistedMetroViewModel<MediaDetailViewModel, MediaDetailViewModel.Factory> {
-            create(sourceId, url)
+            create(sourceId, url, seasonAnilistId)
         }
         val state by viewModel.state.collectAsStateWithLifecycle()
         val snackbar = remember { SnackbarHostState() }
@@ -217,6 +223,48 @@ class MediaDetailScreen(
             viewModel.loadCategories()
             categorySheet = true
         }
+        val franchise = state.franchise
+        val seasonRow = if (state.showsSeasonRow && franchise != null) {
+            AnimeSeasonRowModel(
+                list = franchise,
+                current = state.currentAnilistId,
+                searching = state.seasonSearching,
+                missing = state.seasonMissing,
+                sourceName = state.sourceName.orEmpty(),
+                searchingOthers = state.seasonSearchingOthers,
+            )
+        } else {
+            null
+        }
+        val seasonActions = AnimeSeasonRowActions(
+            // Another season loads in place of this page: the stack doesn't grow and Back still leaves.
+            onSelect = { season ->
+                if (season.id != state.currentAnilistId && state.seasonSearching == null) {
+                    scope.launch {
+                        val hit = viewModel.findSeason(season)
+                        if (hit == null) {
+                            haptic.performHapticFeedback(HapticFeedbackType.Reject)
+                        } else if (hit.url != url) {
+                            navigator.replace(MediaDetailScreen(sourceId, hit.url, hit.title, hit.cover, season.id))
+                        }
+                    }
+                }
+            },
+            onSearchOthers = { season ->
+                if (!state.seasonSearchingOthers) {
+                    scope.launch {
+                        val match = viewModel.findSeasonElsewhere(season)
+                        navigator.push(
+                            if (match != null) {
+                                MediaDetailScreen(match.sourceId, match.item.url, match.item.title, match.item.cover)
+                            } else {
+                                AniListInfoScreen(season.id, season.englishTitle ?: season.title, season.cover)
+                            },
+                        )
+                    }
+                }
+            },
+        )
         ShowKindTheme(state.showKind) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 when {
@@ -298,13 +346,15 @@ class MediaDetailScreen(
                         searchOpen = searchOpen,
                         selectedTab = selectedTab,
                         onSelectTab = { selectedTab = it.name },
+                        seasonRow = seasonRow,
+                        seasonActions = seasonActions,
                         downloads = downloads,
                     )
                 }
                 if (state.detail == null) {
                     AppBar(title = null, backgroundColor = Color.Transparent, navigateUp = navigator::pop)
                 }
-                val resume = state.resume
+                val resume = state.resume?.let { state.displayed(it) }
                 // Movies have their own Play button; over episodes only, so it never covers cast or details.
                 if (resume != null && state.detail != null && !state.movieLayout &&
                     selectedTab == ShowTab.EPISODES.name
@@ -474,6 +524,7 @@ private fun PlayCapsule(label: String, onClick: () -> Unit, onLongClick: () -> U
     val haptic = LocalHapticFeedback.current
     Row(
         modifier = modifier
+            .then(tvInitialFocus())
             .shadow(10.dp, CircleShape)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.primary)

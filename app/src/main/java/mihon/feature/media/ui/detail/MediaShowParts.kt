@@ -69,6 +69,7 @@ import tachiyomi.presentation.core.theme.IosColors
 import tachiyomi.presentation.core.theme.card
 import tachiyomi.presentation.core.theme.readableAccent
 import tachiyomi.presentation.core.util.secondaryItemAlpha
+import tachiyomi.presentation.core.util.tvInitialFocus
 import java.util.Locale
 
 /** The show page's tabs, in order. A tab without content is left out. */
@@ -302,6 +303,7 @@ fun MoviePlayButton(
             .height(54.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(colors.primary)
+            .then(tvInitialFocus())
             .combinedClickable(
                 role = Role.Button,
                 onClick = {

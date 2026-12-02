@@ -41,6 +41,7 @@ import mihon.feature.browse.modern.browseOptions
 import mihon.feature.media.discover.schedule.ScheduleScreen
 import mihon.feature.media.discover.ui.DiscoverContent
 import mihon.feature.media.runtime.InstalledMediaSource
+import mihon.feature.media.stremio.ui.AnimeAddonsSection
 import mihon.feature.media.stremio.ui.StremioSourcesList
 import mihon.feature.media.stremio.ui.TvDiscoverContent
 import mihon.feature.media.ui.MediaChips
@@ -222,6 +223,7 @@ private fun MediaSourcesList(modifier: Modifier, onGetSources: () -> Unit) {
                 }
             }
         }
+        item(key = "stremio-anime") { AnimeAddonsSection() }
         item { Spacer(Modifier.padding(bottom = 24.dp)) }
     }
 }

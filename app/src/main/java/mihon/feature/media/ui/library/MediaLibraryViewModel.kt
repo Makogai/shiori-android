@@ -8,6 +8,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.binding
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,10 +17,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import mihon.feature.media.seasons.AnimeSeasonGrouping
+import mihon.feature.media.seasons.AnimeSeasonsStore
 import mihon.feature.media.tracking.MediaTrackingManager
 import mihon.feature.media.ui.MediaPreferences
 import shiori.domain.media.model.Media
 import shiori.domain.media.model.MediaCategory
+import shiori.domain.media.model.MediaKind
 import shiori.domain.media.repository.MediaCategoryRepository
 import shiori.domain.media.repository.MediaEpisodeRepository
 import shiori.domain.media.repository.MediaRepository
@@ -36,11 +40,15 @@ class MediaLibraryViewModel(
     private val categoryRepository: MediaCategoryRepository,
     private val preferences: MediaPreferences,
     private val tracking: MediaTrackingManager,
+    private val seasons: AnimeSeasonsStore,
 ) : ViewModel() {
 
     data class State(
         val loading: Boolean = true,
+        /** The library's cards: one per anime franchise while "Group anime seasons" is on. */
         val entries: List<MediaLibraryEntry> = emptyList(),
+        /** Every entry on its own, for Continue watching. */
+        val ungrouped: List<MediaLibraryEntry> = emptyList(),
         val categories: List<MediaCategory> = emptyList(),
         val statusCategories: Map<WatchStatus, Long> = emptyMap(),
     )
@@ -54,15 +62,20 @@ class MediaLibraryViewModel(
     init {
         viewModelScope.launch {
             seedCategories()
-            combine(mediaRepository.getFavoritesAsFlow(), refreshes, tracking.revision) { favorites, _, _ -> favorites }
-                .collect { favorites -> load(favorites) }
+            combine(
+                mediaRepository.getFavoritesAsFlow(),
+                refreshes,
+                tracking.revision,
+                preferences.libraryGroupSeasons.changes(),
+            ) { favorites, _, _, group -> favorites to group }
+                .collect { (favorites, group) -> load(favorites, group) }
         }
     }
 
     /** Re-reads progress, which the player writes without touching the favourites query. */
     fun refresh() = refreshes.update { it + 1 }
 
-    private suspend fun load(favorites: List<Media>) {
+    private suspend fun load(favorites: List<Media>, groupSeasons: Boolean) {
         val ids = favorites.map { it.id }
         val episodes = episodeRepository.getByMediaIds(ids)
         val history = episodeRepository.getHistoryByMediaIds(ids)
@@ -79,11 +92,29 @@ class MediaLibraryViewModel(
         }
         _state.value = State(
             loading = false,
-            entries = entries,
+            entries = if (groupSeasons) groupSeasons(entries) else entries,
+            ungrouped = entries,
             categories = categories,
             statusCategories = MediaLibraryGrouping.parseStatusCategories(preferences.statusCategories.get()),
         )
     }
+
+    /**
+     * One card per anime franchise from the cached season rows; franchises not cached yet are looked up slowly in
+     * the background and the library reloads once any arrive.
+     */
+    private suspend fun groupSeasons(entries: List<MediaLibraryEntry>): List<MediaLibraryEntry> {
+        val anime = entries.filter { it.media.kind == MediaKind.ANIME }.map { it.media.id }
+        val anilistIds = mediaRepository.getExternalIdsByMediaIds(anime).mapNotNull { (mediaId, ids) ->
+            ids.firstOrNull { it.provider == "anilist" }?.externalId?.toLongOrNull()?.let { mediaId to it }
+        }.toMap()
+        if (fillJob?.isActive != true) {
+            fillJob = viewModelScope.launch { if (seasons.fill(anilistIds.values)) refresh() }
+        }
+        return AnimeSeasonGrouping.group(entries, AnimeSeasonGrouping.memberships(anilistIds, seasons::cached))
+    }
+
+    private var fillJob: Job? = null
 
     /** The five status categories, once; the user may rename or reorder them later like any other. */
     private suspend fun seedCategories() = seedLock.withLock {

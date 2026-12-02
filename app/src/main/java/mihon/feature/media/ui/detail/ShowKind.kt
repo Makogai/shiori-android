@@ -4,8 +4,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import dev.icerock.moko.resources.StringResource
+import eu.kanade.tachiyomi.util.view.TvLocals
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.theme.IosColors
+import tachiyomi.presentation.core.util.LocalIsTv
 
 /**
  * Which part of the app a show page belongs to. Every kind shares the manga page's skeleton; the accent, the hero and
@@ -33,6 +35,7 @@ fun ShowKindTheme(kind: ShowKind, content: @Composable () -> Unit) {
             primaryContainer = kind.accent.copy(alpha = 0.18f),
             onPrimaryContainer = colors.onSurface,
         ),
-        content = content,
-    )
+    ) {
+        TvLocals(LocalIsTv.current, content)
+    }
 }
