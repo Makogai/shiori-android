@@ -80,6 +80,8 @@ class PlayerViewModel(
             episodes = session.episodes,
             fit = settings.defaultFit,
             openSubtitles = if (session.imdbId != null) OpenSubtitlesStatus.IDLE else OpenSubtitlesStatus.UNAVAILABLE,
+            sourceChoices = session.sourceSwitch?.choices.orEmpty(),
+            currentSource = session.sourceSwitch?.current,
         ),
     )
     val state: StateFlow<PlayerState> = _state.asStateFlow()
@@ -94,6 +96,31 @@ class PlayerViewModel(
 
     /** The caller's notices over the video, e.g. a tracker update with Undo. */
     val notices: Flow<PlayerNotice?> get() = session.notices
+
+    private val _restart = MutableStateFlow<PlaybackSession?>(null)
+
+    /** The session to restart on after "Switch source for this show". */
+    val restart: StateFlow<PlaybackSession?> = _restart.asStateFlow()
+
+    /** "Switch source for this show": re-maps the show; the activity then restarts on the new source. */
+    fun switchSource(key: String) {
+        val switch = session.sourceSwitch ?: return
+        val episode = _state.value.episode ?: return
+        if (_state.value.switchingSource != null || key == switch.current) return
+        val name = switch.choices.firstOrNull { it.key == key }?.name ?: return
+        _state.update { it.copy(switchingSource = key) }
+        viewModelScope.launch {
+            try {
+                _restart.value = switch.switch(key, episode)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                toast(PlayerToast.SourceNotFound(name, switch.currentName))
+            } finally {
+                _state.update { it.copy(switchingSource = null) }
+            }
+        }
+    }
 
     fun noticeAction(notice: PlayerNotice) {
         viewModelScope.launch { session.onNoticeAction(notice) }

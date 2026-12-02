@@ -37,6 +37,9 @@ interface MediaRepository {
 
     suspend fun update(media: Media)
 
+    /** Moves the entry to another source ("Watching from"); its episodes, progress and tracks stay. */
+    suspend fun moveSource(id: Long, sourceId: Long, url: String): Unit = throw UnsupportedOperationException()
+
     suspend fun setParent(id: Long, parentId: Long?)
 
     suspend fun delete(id: Long)

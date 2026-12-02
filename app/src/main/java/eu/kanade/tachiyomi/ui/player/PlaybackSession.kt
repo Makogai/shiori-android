@@ -86,10 +86,27 @@ class PlaybackSession(
     val resolveKind: (suspend (PlayerEpisode, StreamKind?) -> List<MediaStream>)? = null,
     val offersSubAndDub: Boolean = false,
     val onKindChosen: (StreamKind) -> Unit = {},
+    /** "Switch source for this show" in the Sources panel (anime); null when the title can't switch. */
+    val sourceSwitch: SourceSwitch? = null,
 ) {
     val startEpisode: PlayerEpisode
         get() = episodes.firstOrNull { it.id == startEpisodeId } ?: episodes.first()
 }
+
+/** One "Switch source for this show" choice: an anime source, or the Stremio add-ons. */
+data class SourceChoice(val key: String, val name: String)
+
+/**
+ * The show's source and how to change it. [switch] re-maps the show to the choice (remembered for it) and returns the
+ * session to go on with from the same episode; it throws when that source doesn't have the show.
+ */
+class SourceSwitch(
+    val choices: List<SourceChoice>,
+    val current: String?,
+    /** The current choice's name, or what plays when there is none ("All sources"). */
+    val currentName: String,
+    val switch: suspend (key: String, episode: PlayerEpisode) -> PlaybackSession,
+)
 
 /** A caller's message over the video, e.g. "AniList updated · Episode 5" with Undo. [error] ones stay until closed. */
 data class PlayerNotice(val id: Long, val text: String, val action: String? = null, val error: Boolean = false)

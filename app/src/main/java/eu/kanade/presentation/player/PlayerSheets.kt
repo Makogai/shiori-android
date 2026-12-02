@@ -73,6 +73,7 @@ class PlayerSheetActions(
     val searchOpenSubtitles: () -> Unit,
     val startSubtitleSync: () -> Unit,
     val playEpisode: (PlayerEpisode) -> Unit,
+    val switchSource: (String) -> Unit = {},
     val setSleepMinutes: (Int) -> Unit,
     val setSleepEndOfEpisode: () -> Unit,
     val cancelSleepTimer: () -> Unit,
@@ -367,6 +368,22 @@ private fun LazyListScope.sourceItems(state: PlayerState, actions: PlayerSheetAc
         ) {
             actions.selectStream(index)
             actions.close()
+        }
+    }
+    if (state.sourceChoices.isNotEmpty()) {
+        header { stringResource(MR.strings.player_switch_source) }
+        state.sourceChoices.forEach { choice ->
+            item {
+                CheckRow(
+                    title = choice.name,
+                    subtitle = if (choice.key == state.switchingSource) {
+                        stringResource(MR.strings.media_watch_switching, choice.name)
+                    } else {
+                        null
+                    },
+                    selected = choice.key == state.currentSource,
+                ) { actions.switchSource(choice.key) }
+            }
         }
     }
 }

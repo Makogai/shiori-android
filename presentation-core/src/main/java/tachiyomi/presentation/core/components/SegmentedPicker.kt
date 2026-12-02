@@ -1,6 +1,7 @@
 package tachiyomi.presentation.core.components
 
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import tachiyomi.presentation.core.theme.card
+import tachiyomi.presentation.core.util.LocalIsTv
 
 /** The iOS segmented control: equal segments on a grey track, the selected one on a raised thumb. */
 @Composable
@@ -73,7 +75,8 @@ fun SegmentedPicker(
                         .clip(RoundedCornerShape(7.dp))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
+                            // The sliding thumb shows the selection; on TV the remote also needs to see focus.
+                            indication = if (LocalIsTv.current) LocalIndication.current else null,
                             role = Role.Tab,
                             onClick = { onSelect(index) },
                         )

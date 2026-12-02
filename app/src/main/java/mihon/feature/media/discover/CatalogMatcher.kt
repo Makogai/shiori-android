@@ -140,6 +140,25 @@ class CatalogMatcher(
         return found
     }
 
+    /**
+     * Every anime source's strict match for [media] (the saved pick first), for the AniList-backed title page, which
+     * lists the streams of all of them. Nothing is remembered.
+     */
+    suspend fun matchAll(media: CatalogMedia): List<CatalogMatch> = coroutineScope {
+        val saved = stored(media)
+        val found = animeSources().filter { it.id != saved?.sourceId }
+            .map { source -> async { bestOn(media, matchable(source))?.first } }
+            .awaitAll()
+            .filterNotNull()
+        listOfNotNull(saved) + found
+    }
+
+    /** [sourceId]'s strict match for [media], searched fresh; null when that source doesn't have it. */
+    suspend fun matchOn(media: CatalogMedia, sourceId: Long): CatalogMatch? {
+        val source = animeSources().firstOrNull { it.id == sourceId } ?: return null
+        return bestOn(media, matchable(source))?.first
+    }
+
     /** "Change": the user's pick replaces every earlier match for this title. */
     suspend fun choose(media: CatalogMedia, sourceId: Long, url: String) = remember(media, sourceId, url)
 
@@ -200,7 +219,7 @@ class CatalogMatcher(
                 ?.first
         }
 
-        private suspend fun bestOn(media: CatalogMedia, source: MatchableSource): Pair<CatalogMatch, Int>? {
+        internal suspend fun bestOn(media: CatalogMedia, source: MatchableSource): Pair<CatalogMatch, Int>? {
             val scored = mutableListOf<Pair<MediaItem, Int>>()
             for (query in CatalogMatchScoring.queries(media)) {
                 val results = try {

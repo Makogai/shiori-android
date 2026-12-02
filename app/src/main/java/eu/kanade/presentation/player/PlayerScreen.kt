@@ -10,6 +10,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -143,6 +144,7 @@ fun PlayerScreen(
             searchOpenSubtitles = viewModel::searchOpenSubtitles,
             startSubtitleSync = viewModel::startSubtitleSync,
             playEpisode = viewModel::playEpisode,
+            switchSource = viewModel::switchSource,
             setSleepMinutes = viewModel::setSleepMinutes,
             setSleepEndOfEpisode = viewModel::setSleepEndOfEpisode,
             cancelSleepTimer = viewModel::cancelSleepTimer,
@@ -183,6 +185,7 @@ fun PlayerScreen(
                                 onBack,
                                 onToggleFullscreen,
                                 onEnterPip,
+                                sheetOpen = sheet != null,
                             ) { sheet = it }
                         }
                         AnimatedVisibility(
@@ -209,6 +212,7 @@ fun PlayerScreen(
                         onBack,
                         onToggleFullscreen,
                         onEnterPip,
+                        sheetOpen = sheet != null,
                     ) { sheet = it }
                     SidePanel(visible = sheet != null, onDismiss = { sheet = null }) {
                         sheet?.let { PlayerSheetContent(it, state, preferences, actions) }
@@ -280,14 +284,26 @@ private fun SidePanel(visible: Boolean, onDismiss: () -> Unit, content: @Composa
         ) {
             Box(
                 Modifier
-                    .width(360.dp)
+                    // Wider on TV, where its rows are read from across the room.
+                    .width(if (LocalIsTv.current) 460.dp else 360.dp)
                     .fillMaxHeight()
                     // No backdrop blur over video here, so the panel is near-opaque where iOS frosts.
                     .background(Color(0xFF1C1C1E).copy(alpha = 0.96f))
                     .windowInsetsPadding(WindowInsets.displayCutout)
                     .padding(top = 8.dp)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
-            ) { content() }
+            ) {
+                // On TV the remote has to land in the panel to reach its tracks.
+                val isTv = LocalIsTv.current
+                val panelFocus = remember { FocusRequester() }
+                if (isTv) {
+                    LaunchedEffect(Unit) {
+                        withFrameNanos {}
+                        runCatching { panelFocus.requestFocus() }
+                    }
+                }
+                Box(Modifier.focusRequester(panelFocus).focusGroup()) { content() }
+            }
         }
     }
 }
@@ -313,6 +329,7 @@ private fun VideoArea(
     onBack: () -> Unit,
     onToggleFullscreen: () -> Unit,
     onEnterPip: (() -> Unit)?,
+    sheetOpen: Boolean = false,
     onSheet: (PlayerSheet) -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
@@ -371,7 +388,7 @@ private fun VideoArea(
                         viewModel.seekBy(if (event.key == Key.DirectionLeft) -TV_SEEK_MS else TV_SEEK_MS)
                     }
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                        viewModel.togglePlay()
+                        // OK brings the controls up, on Play/Pause: a second OK pauses.
                         controlsVisible = true
                     }
                     Key.DirectionUp, Key.DirectionDown -> {
@@ -400,6 +417,8 @@ private fun VideoArea(
         }
 
         val showChrome = controlsVisible && !state.locked && !minimal && state.phase != PlayerPhase.FAILED
+        // On TV, Back first puts the controls away; the next one leaves the player.
+        BackHandler(enabled = isTv && showChrome && !sheetOpen) { controlsVisible = false }
         if (isTv && !minimal) {
             LaunchedEffect(showChrome) {
                 withFrameNanos {}
@@ -408,6 +427,7 @@ private fun VideoArea(
         }
         val subtitleInset = when {
             minimal -> 8.dp
+            showChrome && isTv -> 190.dp
             showChrome && fullscreen -> 130.dp
             showChrome -> 52.dp
             else -> if (fullscreen) 32.dp else 12.dp
@@ -459,7 +479,33 @@ private fun VideoArea(
         if (state.boosting) BoostBadge(Modifier.align(Alignment.TopCenter).padding(top = 24.dp))
 
         val cutout = if (fullscreen) Modifier.windowInsetsPadding(WindowInsets.displayCutout) else Modifier
-        AnimatedVisibility(visible = showChrome, enter = fadeIn(), exit = fadeOut()) {
+        if (isTv) {
+            AnimatedVisibility(visible = showChrome, enter = fadeIn(), exit = fadeOut()) {
+                TvPlayerControls(
+                    state = state,
+                    position = position,
+                    hasNext = state.episodes.indexOfFirst { it.id == state.episode?.id } in
+                        0 until state.episodes.lastIndex,
+                    playFocus = playFocus,
+                    onTogglePlay = {
+                        bump()
+                        viewModel.togglePlay()
+                    },
+                    onSeekTo = {
+                        bump()
+                        viewModel.seekTo(it)
+                    },
+                    onNext = {
+                        bump()
+                        viewModel.next()
+                    },
+                    onSheet = openSheet,
+                    onInteract = ::bump,
+                    onScrubbing = { scrubbing = it },
+                )
+            }
+        }
+        AnimatedVisibility(visible = showChrome && !isTv, enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize().background(ControlsScrim)) {
                 Column(
                     Modifier
@@ -575,7 +621,13 @@ private fun VideoArea(
         }
 
         val pillBottom = if (controlsVisible && !state.locked) {
-            if (fullscreen) 120.dp else 52.dp
+            if (isTv) {
+                200.dp
+            } else if (fullscreen) {
+                120.dp
+            } else {
+                52.dp
+            }
         } else {
             if (fullscreen) 28.dp else 12.dp
         }

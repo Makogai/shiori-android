@@ -72,12 +72,17 @@ import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.data.track.anime.AnimeTrackerApi
 import eu.kanade.tachiyomi.ui.setting.SettingsScreen
 import eu.kanade.tachiyomi.ui.webview.WebViewScreen
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
+import mihon.feature.media.anilist.AniListAnimeProvider
+import mihon.feature.media.anilist.AniListMatchSheet
 import mihon.feature.media.core.MediaStream
 import mihon.feature.media.runtime.ChallengeRequired
 import mihon.feature.media.seasons.AnimeSeasonRowActions
 import mihon.feature.media.seasons.AnimeSeasonRowModel
+import mihon.feature.media.switcher.WatchChoice
+import mihon.feature.media.switcher.WatchingFromPill
 import mihon.feature.media.tracking.TrackRow
 import mihon.feature.media.tracking.TrackerScope
 import mihon.feature.media.tracking.TrackingNotice
@@ -93,11 +98,15 @@ import mihon.feature.media.ui.library.MediaCategorySheet
 import mihon.feature.media.ui.library.episodeLabel
 import mihon.feature.media.ui.library.formatNumber
 import mihon.feature.media.ui.mediaErrorMessage
+import mihon.feature.tv.TvSourcesPicker
+import mihon.feature.tv.TvTitleActions
+import mihon.feature.tv.TvTitlePage
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.BookmarkAdd
 import mihon.icons.materialsymbols.rounded.Share
 import mihon.icons.materialsymbols.roundedfilled.Bookmark
 import mihon.icons.materialsymbols.roundedfilled.PlayArrow
+import shiori.domain.media.model.MediaKind
 import shiori.domain.media.model.MediaSources
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
@@ -106,6 +115,7 @@ import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.presentation.core.theme.card
+import tachiyomi.presentation.core.util.LocalIsTv
 import tachiyomi.presentation.core.util.tvInitialFocus
 
 /** A media entry from a source: the show page (see docs/media-show-page.md). */
@@ -129,9 +139,15 @@ class MediaDetailScreen(
         }
         val state by viewModel.state.collectAsStateWithLifecycle()
         val snackbar = remember { SnackbarHostState() }
+        val addonsName = stringResource(MR.strings.media_watch_addons)
+        LaunchedEffect(state.kind) {
+            if (state.kind == MediaKind.ANIME) viewModel.loadWatchChoices(addonsName)
+        }
         var pickerFor by remember { mutableStateOf<EpisodeRow?>(null) }
         var pendingChallenge by rememberSaveable { mutableStateOf<String?>(null) }
         var trackingSheet by remember { mutableStateOf(false) }
+        var matchAniList by remember { mutableStateOf(false) }
+        var switchingTo by remember { mutableStateOf<String?>(null) }
         var categorySheet by remember { mutableStateOf(false) }
         var displaySheet by remember { mutableStateOf(false) }
         var searchOpen by rememberSaveable { mutableStateOf(false) }
@@ -258,13 +274,48 @@ class MediaDetailScreen(
                             if (match != null) {
                                 MediaDetailScreen(match.sourceId, match.item.url, match.item.title, match.item.cover)
                             } else {
-                                AniListInfoScreen(season.id, season.englishTitle ?: season.title, season.cover)
+                                MediaDetailScreen(
+                                    MediaSources.ANILIST_ID,
+                                    AniListAnimeProvider.url(season.id),
+                                    season.englishTitle ?: season.title,
+                                    season.cover,
+                                )
                             },
                         )
                     }
                 }
             },
         )
+        // "Watching from": moves the entry to another source, or says the title isn't there.
+        val switchSource: (WatchChoice) -> Unit = { choice ->
+            scope.launch {
+                switchingTo = choice.name
+                try {
+                    val moved = viewModel.switchSource(choice)
+                    if (moved.sourceId != sourceId || moved.url != url) {
+                        navigator.replace(
+                            MediaDetailScreen(moved.sourceId, moved.url, title, cover),
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    val currentName = state.watchChoices
+                        .firstOrNull { it.key == state.watchFrom }?.name
+                        ?: context.stringResource(MR.strings.media_watch_all_sources)
+                    snackbar.showSnackbar(
+                        context.stringResource(
+                            MR.strings.media_watch_not_found,
+                            choice.name,
+                            currentName,
+                        ),
+                    )
+                } finally {
+                    switchingTo = null
+                }
+            }
+        }
+        val isTv = LocalIsTv.current
         ShowKindTheme(state.showKind) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 when {
@@ -274,6 +325,23 @@ class MediaDetailScreen(
                     ) {
                         MediaErrorState(state.error!!, viewModel.host, viewModel::load)
                     }
+                    isTv -> TvTitlePage(
+                        state = state,
+                        fallbackTitle = title,
+                        fallbackCover = cover,
+                        seasonRow = seasonRow,
+                        actions = TvTitleActions(
+                            onPlay = { play(it, null) },
+                            onSources = { pickerFor = it },
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onTrack = { trackingSheet = true },
+                            onDub = { viewModel.setCategory(if (it) "dub" else "sub") },
+                            onSourceSeason = viewModel::selectSeason,
+                            onAnimeSeason = seasonActions.onSelect,
+                            onWatchFrom = switchSource,
+                        ),
+                        switching = switchingTo,
+                    )
                     else -> ShowPage(
                         state = state,
                         fallbackTitle = title,
@@ -309,7 +377,12 @@ class MediaDetailScreen(
                                                 match.item.cover,
                                             )
                                         } else {
-                                            AniListInfoScreen(relation.anilistId, relation.title, relation.cover)
+                                            MediaDetailScreen(
+                                                MediaSources.ANILIST_ID,
+                                                AniListAnimeProvider.url(relation.anilistId),
+                                                relation.title,
+                                                relation.cover,
+                                            )
                                         },
                                     )
                                 }
@@ -325,6 +398,9 @@ class MediaDetailScreen(
                             },
                             onPlay = { play(it, null) },
                             onPicker = { pickerFor = it },
+                            onMatchAniList = { matchAniList = true }.takeIf {
+                                sourceId != MediaSources.STREMIO_ID && sourceId != MediaSources.ANILIST_ID
+                            },
                         ),
                         resolving = resolving,
                         episodeActions = EpisodesTabActions(
@@ -356,36 +432,49 @@ class MediaDetailScreen(
                 }
                 val resume = state.resume?.let { state.displayed(it) }
                 // Movies have their own Play button; over episodes only, so it never covers cast or details.
-                if (resume != null && state.detail != null && !state.movieLayout &&
+                if (!isTv && resume != null && state.detail != null && !state.movieLayout &&
                     selectedTab == ShowTab.EPISODES.name
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
                             .padding(bottom = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        // Sub | Dub beside Play, for anime whose source has both.
-                        if (state.showsSubDub) {
-                            SubDubToggle(
-                                dub = state.category == "dub",
-                                onDub = { viewModel.setCategory(if (it) "dub" else "sub") },
+                        if (state.kind == MediaKind.ANIME && state.watchChoices.isNotEmpty()) {
+                            WatchingFromPill(
+                                choices = state.watchChoices,
+                                current = state.watchFrom,
+                                switching = switchingTo != null,
+                                onPick = switchSource,
                             )
                         }
-                        PlayCapsule(
-                            label = if (state.started) {
-                                stringResource(MR.strings.media_resume, episodeLabel(resume.season, resume.number))
-                            } else {
-                                stringResource(
-                                    MR.strings.media_play_episode,
-                                    episodeLabel(resume.season, resume.number),
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            // Sub | Dub beside Play, for anime whose source has both.
+                            if (state.showsSubDub) {
+                                SubDubToggle(
+                                    dub = state.category == "dub",
+                                    onDub = { viewModel.setCategory(if (it) "dub" else "sub") },
                                 )
-                            },
-                            onClick = { play(resume, null) },
-                            onLongClick = { pickerFor = resume },
-                        )
+                            }
+                            PlayCapsule(
+                                label = if (state.started) {
+                                    stringResource(MR.strings.media_resume, episodeLabel(resume.season, resume.number))
+                                } else {
+                                    stringResource(
+                                        MR.strings.media_play_episode,
+                                        episodeLabel(resume.season, resume.number),
+                                    )
+                                },
+                                onClick = { play(resume, null) },
+                                onLongClick = { pickerFor = resume },
+                            )
+                        }
                     }
                 }
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 80.dp))
@@ -409,6 +498,17 @@ class MediaDetailScreen(
                 onPickerDone = { pickerFor = null },
                 play = play,
             )
+            if (matchAniList) {
+                AniListMatchSheet(
+                    title = state.detail?.item?.title ?: state.media?.title ?: title.orEmpty(),
+                    altTitle = state.detail?.item?.englishTitle,
+                    onDismissRequest = { matchAniList = false },
+                    onPick = {
+                        matchAniList = false
+                        viewModel.linkAniList(it.id.toLong(), it.idMal)
+                    },
+                )
+            }
         }
     }
 }
@@ -502,19 +602,20 @@ private fun Sheets(
         )
     }
     pickerFor?.let { row ->
-        StreamPickerSheet(
-            episodeTitle = if (state.movieLayout) {
-                state.detail?.item?.title ?: state.media?.title ?: title.orEmpty()
-            } else {
-                episodeLabel(row.season, row.number)
-            },
-            load = { viewModel.streams(row) },
-            onDismissRequest = onPickerDone,
-            onPick = { stream ->
-                onPickerDone()
-                play(row, stream)
-            },
-        )
+        val episodeTitle = if (state.movieLayout) {
+            state.detail?.item?.title ?: state.media?.title ?: title.orEmpty()
+        } else {
+            episodeLabel(row.season, row.number)
+        }
+        val onPick: (MediaStream) -> Unit = { stream ->
+            onPickerDone()
+            play(row, stream)
+        }
+        if (LocalIsTv.current) {
+            TvSourcesPicker(episodeTitle, load = { viewModel.streams(row) }, onPickerDone, onPick)
+        } else {
+            StreamPickerSheet(episodeTitle, load = { viewModel.streams(row) }, onPickerDone, onPick)
+        }
     }
 }
 

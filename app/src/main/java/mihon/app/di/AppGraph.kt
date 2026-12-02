@@ -53,6 +53,7 @@ import mihon.feature.friends.data.FriendsPreferences
 import mihon.feature.friends.ui.ArenaAlerts
 import mihon.feature.habits.HabitsPreferences
 import mihon.feature.habits.ReadingHabits
+import mihon.feature.media.anilist.AniListAnimeProvider
 import mihon.feature.media.discover.AniListCatalogClient
 import mihon.feature.media.discover.CatalogLibrary
 import mihon.feature.media.discover.CatalogMatcher
@@ -168,6 +169,7 @@ interface AppGraph : ViewModelGraph {
     val catalogMatcher: CatalogMatcher
     val catalogLibrary: CatalogLibrary
     val aniListCatalogClient: AniListCatalogClient
+    val aniListAnimeProvider: AniListAnimeProvider
     val trackerManager: TrackerManager
     val extensionManager: ExtensionManager
     val chapterCache: ChapterCache

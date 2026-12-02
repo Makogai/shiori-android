@@ -386,6 +386,11 @@ fun PlayerToastView(toast: PlayerToast?, onUndo: () -> Unit, modifier: Modifier 
             )
             PlayerToast.SubtitleFailed -> stringResource(MR.strings.player_subtitle_failed)
             PlayerToast.NoOtherKind -> stringResource(MR.strings.player_no_other_kind)
+            is PlayerToast.SourceNotFound -> stringResource(
+                MR.strings.media_watch_not_found,
+                toast.tried,
+                toast.current,
+            )
             is PlayerToast.KindFallback -> stringResource(
                 MR.strings.player_kind_fallback,
                 stringResource(if (toast.wanted == StreamKind.DUB) MR.strings.player_dub else MR.strings.player_sub),

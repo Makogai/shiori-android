@@ -36,10 +36,12 @@ import kotlinx.coroutines.sync.withPermit
 import logcat.LogPriority
 import mihon.app.di.appGraph
 import mihon.feature.media.runtime.MediaOptions
+import mihon.feature.media.runtime.MediaProvider
 import mihon.feature.titles.titleKind
 import shiori.domain.media.model.Media
 import shiori.domain.media.model.MediaEpisode
 import shiori.domain.media.model.MediaExternalId
+import shiori.domain.media.model.MediaSources
 import tachiyomi.core.common.Constants
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
@@ -76,7 +78,11 @@ class MediaUpdateJob(context: Context, params: WorkerParameters) : CoroutineWork
             perSource.map { (sourceId, entries) ->
                 async {
                     parallel.withPermit {
-                        val host = manager.source(sourceId) ?: return@withPermit
+                        val host = manager.source(sourceId)
+                        // AniList-backed titles (opened from the catalog) get their newly aired episodes too.
+                        val provider: MediaProvider = host
+                            ?: graph.aniListAnimeProvider.takeIf { sourceId == MediaSources.ANILIST_ID }
+                            ?: return@withPermit
                         // One title at a time per source, like the manga update: sources rate-limit.
                         for (media in entries) {
                             try {
@@ -84,9 +90,9 @@ class MediaUpdateJob(context: Context, params: WorkerParameters) : CoroutineWork
                                 val options = MediaOptions(
                                     category = preferences.preferredCategory(key).get().ifBlank { null },
                                 )
-                                val detail = host.getDetail(media.url, options)
+                                val detail = provider.getDetail(media.url, options)
                                 val remote = detail.episodes.ifEmpty {
-                                    if ("getEpisodes" in host.description.methods) {
+                                    if (host != null && "getEpisodes" in host.description.methods) {
                                         host.getEpisodes(media.url, options)
                                     } else {
                                         emptyList()

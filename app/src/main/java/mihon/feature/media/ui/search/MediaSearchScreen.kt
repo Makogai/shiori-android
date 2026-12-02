@@ -1,6 +1,5 @@
 package mihon.feature.media.ui.search
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,9 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -44,7 +41,6 @@ import eu.kanade.presentation.browse.components.GlobalSearchLoadingResultItem
 import eu.kanade.presentation.browse.components.GlobalSearchResultItem
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.tabRootScrollBehavior
-import eu.kanade.presentation.manga.components.MangaCover
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreen
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalSearchViewModel
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.SearchItemResult
@@ -59,22 +55,23 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import mihon.feature.media.anilist.AniListAnimeProvider
+import mihon.feature.media.anilist.catalogFacts
 import mihon.feature.media.discover.AniListCatalogClient
 import mihon.feature.media.discover.CatalogMedia
 import mihon.feature.media.discover.DiscoverPreferences
-import mihon.feature.media.discover.ui.formatLabel
-import mihon.feature.media.discover.ui.rememberCatalogActions
 import mihon.feature.media.runtime.MediaItem
 import mihon.feature.media.runtime.MediaSourceManager
 import mihon.feature.media.stremio.ui.StremioSearchResults
 import mihon.feature.media.ui.MediaCarouselPoster
-import mihon.feature.media.ui.MediaChips
 import mihon.feature.media.ui.browse.itemSubtitle
 import mihon.feature.media.ui.detail.MediaDetailScreen
 import mihon.feature.media.ui.mediaErrorMessage
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Hub
 import mihon.icons.materialsymbols.rounded.TravelExplore
+import shiori.domain.media.model.MediaSources
+import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.IosSearchField
 import tachiyomi.presentation.core.components.material.Scaffold
@@ -89,6 +86,7 @@ class MediaSearchViewModel(
     private val manager: MediaSourceManager,
     private val catalog: AniListCatalogClient,
     private val discoverPreferences: DiscoverPreferences,
+    private val libraryPreferences: LibraryPreferences,
 ) : ViewModel() {
 
     /** One source's results; [error] is the message to show instead. */
@@ -106,8 +104,9 @@ class MediaSearchViewModel(
         val searched: Boolean = false,
         /** The best title match across sources, shown first when AniList has none. */
         val topMatch: Pair<Long, MediaItem>? = null,
-        /** AniList's best match for the query: the "Top match" card. */
-        val catalogTop: CatalogMedia? = null,
+        /** AniList's results for the query: the "Catalog" row above the sources; null while loading. */
+        val catalog: List<CatalogMedia>? = null,
+        val englishTitles: Boolean = false,
     )
 
     private val _state = MutableStateFlow(State())
@@ -138,16 +137,16 @@ class MediaSearchViewModel(
         }
         searchedQuery = query.trim()
         job = viewModelScope.launch {
-            _state.value = State(query, searched = true)
+            _state.value = State(query, searched = true, englishTitles = libraryPreferences.englishTitles.get())
             launch {
-                val top = try {
-                    catalog.search(query.trim(), discoverPreferences.adult.get()).firstOrNull()
+                val found = try {
+                    catalog.search(query.trim(), discoverPreferences.adult.get())
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    null
+                    emptyList()
                 }
-                _state.update { it.copy(catalogTop = top) }
+                _state.update { it.copy(catalog = found) }
             }
             manager.start()
             val sources = manager.installed.value.orEmpty().values.sortedBy { it.entry.name.lowercase() }
@@ -213,7 +212,7 @@ object MediaSearchRanking {
 }
 
 /**
- * The Search tab outside the Manga scope: anime sources (with AniList's "Top match" card first), plus the manga
+ * The Search tab outside the Manga scope: AniList's catalog row, then the anime sources, plus the manga
  * sources in the All scope. Movies & TV searches the Stremio add-ons' catalogs.
  */
 @Composable
@@ -222,7 +221,6 @@ fun MediaSearchScreen(scope: SearchScopeState) {
     val context = LocalContext.current
     val viewModel = metroViewModel<MediaSearchViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val actions = rememberCatalogActions()
     val withManga = SearchScopes.includesManga(scope.scope)
     val manga = if (withManga) {
         assistedMetroViewModel<GlobalSearchViewModel, GlobalSearchViewModel.Factory> {
@@ -302,12 +300,9 @@ fun MediaSearchScreen(scope: SearchScopeState) {
                     bottom = padding.calculateBottomPadding() + 16.dp,
                 ),
             ) {
-                val catalogTop = state.catalogTop
-                if (catalogTop != null) {
-                    item(key = "catalog-top") {
-                        GroupedSectionHeader(stringResource(MR.strings.media_top_match))
-                        CatalogTopCard(catalogTop) { actions.open(catalogTop) }
-                    }
+                val catalog = state.catalog
+                if (catalog == null || catalog.isNotEmpty()) {
+                    item(key = "catalog") { CatalogRow(catalog, state.englishTitles) }
                 } else {
                     state.topMatch?.let { (sourceId, item) ->
                         item(key = "top") {
@@ -346,52 +341,43 @@ fun MediaSearchScreen(scope: SearchScopeState) {
 @Composable
 private fun animeLabel() = stringResource(MR.strings.media_mode_anime)
 
-/** AniList's best match: poster, titles and the main facts; tapping finds it on a source. */
+/**
+ * AniList's results: opening one gives its AniList-backed page, whose streams come from the Stremio add-ons on for
+ * anime and every anime source that has the title.
+ */
 @Composable
-private fun CatalogTopCard(media: CatalogMedia, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .padding(horizontal = 16.dp)
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .clickable(onClick = onClick)
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        MangaCover.Book(data = media.cover, modifier = Modifier.width(84.dp), contentDescription = media.title)
-        Column(
-            modifier = Modifier
-                .padding(start = 14.dp)
-                .weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+private fun CatalogRow(items: List<CatalogMedia>?, english: Boolean) {
+    val navigator = LocalNavigator.currentOrThrow
+    Column(Modifier.padding(top = 8.dp)) {
+        GroupedSectionHeader(stringResource(MR.strings.media_search_catalog))
+        if (items == null) {
+            Box(Modifier.fillMaxWidth().height(80.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            return@Column
+        }
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(
-                media.title,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            media.subtitle?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            items(items, key = { it.id }) { media ->
+                val title = AniListAnimeProvider.displayTitle(media, english)
+                MediaCarouselPoster(
+                    title = title,
+                    cover = media.cover,
+                    subtitle = catalogFacts(media),
+                    onClick = {
+                        navigator.push(
+                            MediaDetailScreen(
+                                MediaSources.ANILIST_ID,
+                                AniListAnimeProvider.url(media.id.toLong()),
+                                title,
+                                media.cover,
+                            ),
+                        )
+                    },
                 )
             }
-            Text(
-                listOfNotNull(
-                    media.format?.let(::formatLabel),
-                    media.startYear?.toString(),
-                    media.episodes?.let { stringResource(MR.strings.discover_episodes_count, it) },
-                    media.averageScore?.let { "★ $it%" },
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            MediaChips(media.genres.take(3))
         }
     }
 }

@@ -52,6 +52,8 @@ import mihon.feature.media.seasons.AnimeSeasons
 import mihon.feature.media.seasons.AnimeSeasonsStore
 import mihon.feature.media.stremio.StremioLibrary
 import mihon.feature.media.stremio.StremioRef
+import mihon.feature.media.switcher.MediaSourceSwitcher
+import mihon.feature.media.switcher.WatchChoice
 import mihon.feature.media.tracking.CatchUp
 import mihon.feature.media.tracking.MediaTrackingManager
 import mihon.feature.media.tracking.TrackRow
@@ -153,6 +155,7 @@ class MediaDetailViewModel(
     private val seasonsStore: AnimeSeasonsStore,
     private val seasonFinder: AnimeSeasonFinder,
     private val seasonSources: AnimeSeasonSourceMap,
+    private val switcher: MediaSourceSwitcher,
 ) : ViewModel() {
 
     @AssistedFactory
@@ -178,6 +181,11 @@ class MediaDetailViewModel(
         val unlinked: List<AnimeTrackerApi> = emptyList(),
         val personalScore: Int? = null,
         val catchUp: CatchUp? = null,
+        /** The page knows its AniList entry for sure (the source's id, the season row's or a stored link). */
+        val anilistLinked: Boolean = false,
+        /** "Watching from": the choices (loaded with the page) and the current one; null = all sources. */
+        val watchChoices: List<WatchChoice> = emptyList(),
+        val watchFrom: String? = null,
         /** The tracker whose search dialog is open. */
         val searchFor: AnimeTrackerApi? = null,
         val info: ShowInfo? = null,
@@ -340,7 +348,9 @@ class MediaDetailViewModel(
             it.copy(
                 category = preferences.preferredCategory(key).get().ifBlank { null },
                 // Known before loading, so the loading screen is already in the right identity.
-                sourceKind = if (isStremio) {
+                sourceKind = if (sourceId == MediaSources.ANILIST_ID) {
+                    MediaKind.ANIME
+                } else if (isStremio) {
                     if (StremioRef.parse(url)?.type == "movie") MediaKind.MOVIE else MediaKind.TV
                 } else {
                     manager.source(sourceId)?.info?.let { MediaSync.kindOf(it, null) }
@@ -470,7 +480,7 @@ class MediaDetailViewModel(
             } catch (_: Exception) {
                 null
             }
-            _state.update { it.copy(info = info ?: ShowInfo(), infoLoading = false) }
+            _state.update { it.copy(info = info ?: ShowInfo(), infoLoading = false, anilistLinked = trusted != null) }
             if (isAnime() && !isStremio) loadSeasons(trusted)
         }
     }
@@ -504,6 +514,45 @@ class MediaDetailViewModel(
         mediaRepository.upsertExternalId(MediaExternalId(media.id, "anilist", id.toString()))
         val mal = _state.value.franchise?.season(id)?.malId ?: _state.value.info?.anilist?.malId
         mal?.let { mediaRepository.upsertExternalId(MediaExternalId(media.id, "mal", it.toString())) }
+    }
+
+    /** Loads the "Watching from" choices for an anime that can switch source. */
+    fun loadWatchChoices(addonsName: String) {
+        if (sourceId == MediaSources.STREMIO_ID || _state.value.watchChoices.isNotEmpty()) return
+        viewModelScope.launch {
+            val choices = runCatching { switcher.choices(addonsName) }.getOrDefault(emptyList())
+            val current = if (sourceId == MediaSources.ANILIST_ID) {
+                WatchChoice.ADDONS.takeIf { preferences.addonsOnly(key).get() }
+            } else {
+                WatchChoice.source(sourceId)
+            }
+            _state.update { it.copy(watchChoices = choices, watchFrom = current) }
+        }
+    }
+
+    /**
+     * Moves the title to [choice]'s source; returns the moved entry (the page then opens it there).
+     * @throws WatchSourceNotFound when that source doesn't have it.
+     */
+    suspend fun switchSource(choice: WatchChoice): Media {
+        val moved = switcher.switch(store(null), choice.key, choice.name)
+        _state.update { it.copy(watchFrom = switcher.current(moved)) }
+        return moved
+    }
+
+    /**
+     * "Match with AniList": links the entry to the AniList title the user picked (and its MAL id), so tracking, the
+     * season row and the Stremio add-ons on for anime (which need the id) work for it.
+     */
+    fun linkAniList(anilistId: Long, malId: Long?) {
+        viewModelScope.launch {
+            val media = runCatching { store(null) }.getOrNull() ?: return@launch
+            mediaRepository.upsertExternalId(MediaExternalId(media.id, "anilist", anilistId.toString()))
+            malId?.let { mediaRepository.upsertExternalId(MediaExternalId(media.id, "mal", it.toString())) }
+            val detail = _state.value.detail ?: return@launch
+            _state.update { it.copy(info = null, infoLoading = false, franchise = null) }
+            loadInfo(detail)
+        }
     }
 
     /** The season's entry on this page's source (remembered, else searched); null marks it missing. */

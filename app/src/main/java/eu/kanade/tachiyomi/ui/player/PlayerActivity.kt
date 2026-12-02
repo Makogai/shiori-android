@@ -26,10 +26,15 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.viewModels
 import androidx.annotation.OptIn
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -51,6 +56,8 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
 import eu.kanade.tachiyomi.util.view.setComposeContent
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
@@ -58,6 +65,8 @@ import mihon.app.di.appGraph
 import mihon.feature.media.core.AniSkipClient
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.util.LocalIsTv
+import tachiyomi.presentation.core.util.TvFocusIndication
 import tachiyomi.presentation.core.util.isTelevision
 import tachiyomi.presentation.core.i18n.stringResource as composeString
 
@@ -238,23 +247,37 @@ class PlayerActivity : BaseActivity() {
 
         setComposeContent {
             val configuration = LocalConfiguration.current
-            PlayerScreen(
-                viewModel = viewModel,
-                preferences = preferences,
-                system = system,
-                landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
-                window = playerWindow,
-                videoSurface = { modifier ->
-                    AndroidView(
-                        factory = { context -> SurfaceView(context).also { exo.player.setVideoSurfaceView(it) } },
-                        onRelease = { exo.player.clearVideoSurfaceView(it) },
-                        modifier = modifier,
-                    )
+            // Phone-sized controls read small from the couch: on a TV the whole player draws a quarter larger.
+            val density = LocalDensity.current
+            val isTv = LocalIsTv.current
+            CompositionLocalProvider(
+                LocalDensity provides if (isTv) {
+                    Density(density.density * TV_SCALE, density.fontScale)
+                } else {
+                    density
                 },
-                onBack = ::onPlayerBack,
-                onToggleFullscreen = ::toggleFullscreen,
-                onEnterPip = if (pipSupported) ::enterPip else null,
-            )
+                // Over video a ring reads as a glitch: focused controls fill white instead.
+                LocalIndication provides
+                    if (isTv) TvFocusIndication(Color.White, fillOnly = true) else LocalIndication.current,
+            ) {
+                PlayerScreen(
+                    viewModel = viewModel,
+                    preferences = preferences,
+                    system = system,
+                    landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
+                    window = playerWindow,
+                    videoSurface = { modifier ->
+                        AndroidView(
+                            factory = { context -> SurfaceView(context).also { exo.player.setVideoSurfaceView(it) } },
+                            onRelease = { exo.player.clearVideoSurfaceView(it) },
+                            modifier = modifier,
+                        )
+                    },
+                    onBack = ::onPlayerBack,
+                    onToggleFullscreen = ::toggleFullscreen,
+                    onEnterPip = if (pipSupported) ::enterPip else null,
+                )
+            }
         }
 
         lifecycleScope.launch {
@@ -272,6 +295,13 @@ class PlayerActivity : BaseActivity() {
                 preferences.preferredSubtitleLanguages.changes(),
                 preferences.preferredAudio.changes(),
             ).collect { viewModel.updateSettings(preferences.snapshot(metered = isMetered())) }
+        }
+        lifecycleScope.launch {
+            // "Switch source for this show": the same episode on the new source, in a fresh player.
+            viewModel.restart.filterNotNull().first().let { next ->
+                startActivity(newIntent(this@PlayerActivity, next))
+                finish()
+            }
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.CREATED) {
@@ -496,6 +526,7 @@ class PlayerActivity : BaseActivity() {
         private const val PIP_PLAY_PAUSE = 1
         private const val PIP_NEXT = 2
         private const val PIP_PREVIOUS = 3
+        private const val TV_SCALE = 1.25f
 
         /** Loudness gain at 200% volume, in millibels. */
         private const val MAX_BOOST_MB = 1000

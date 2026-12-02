@@ -74,6 +74,10 @@ UPDATE media_episode SET
     preview_url = :previewUrl
 WHERE id = :id;
 
+updateUrl:
+UPDATE media_episode SET url = :url
+WHERE id = :id;
+
 updateProgress:
 UPDATE media_episode SET
     seen = :seen,

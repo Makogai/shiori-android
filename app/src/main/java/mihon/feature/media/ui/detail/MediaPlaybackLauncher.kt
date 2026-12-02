@@ -6,7 +6,10 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.tachiyomi.ui.player.PlaybackEvent
+import eu.kanade.tachiyomi.ui.player.PlaybackSession
 import eu.kanade.tachiyomi.ui.player.PlayerActivity
+import eu.kanade.tachiyomi.ui.player.SourceChoice
+import eu.kanade.tachiyomi.ui.player.SourceSwitch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -22,6 +25,7 @@ import mihon.feature.media.stremio.AnimeStremio
 import mihon.feature.media.stremio.AnimeStremioBridge
 import mihon.feature.media.stremio.KitsuMappingClient
 import mihon.feature.media.stremio.StremioPreferences
+import mihon.feature.media.switcher.MediaSourceSwitcher
 import mihon.feature.media.tracking.MediaTrackingManager
 import mihon.feature.media.tracking.TrackingPlayerHooks
 import mihon.feature.media.tracking.TrackingTexts
@@ -33,6 +37,8 @@ import shiori.domain.media.model.MediaKind
 import shiori.domain.media.model.MediaSources
 import shiori.domain.media.repository.MediaEpisodeRepository
 import shiori.domain.media.repository.MediaRepository
+import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.i18n.MR
 
 /** The source this entry came from is not installed (any more). */
 class MediaSourceMissingException(val sourceId: Long) : Exception("Media source $sourceId is not installed")
@@ -53,6 +59,7 @@ class MediaPlaybackLauncher(
     private val health: SourceHealthMonitor,
     private val kitsu: KitsuMappingClient,
     private val stremioPreferences: StremioPreferences,
+    private val switcher: MediaSourceSwitcher,
 ) {
 
     /**
@@ -121,9 +128,9 @@ class MediaPlaybackLauncher(
         return AnimeStremio.classified(providers.stremio.offer(refs) { it.key in keys }, media.title, asked)
     }
 
-    /** A JS source's stream lookups feed its source health; Stremio add-ons record their own. */
+    /** A JS source's stream lookups feed its source health; Stremio add-ons and AniList titles don't. */
     private suspend fun streamsWithHealth(sourceId: Long, block: suspend () -> List<MediaStream>): List<MediaStream> {
-        if (sourceId == MediaSources.STREMIO_ID) return block()
+        if (sourceId == MediaSources.STREMIO_ID || sourceId == MediaSources.ANILIST_ID) return block()
         return try {
             block().also {
                 health.record(sourceId, SourceOperation.Pages, if (it.isEmpty()) NoStreamsException() else null)
@@ -145,6 +152,38 @@ class MediaPlaybackLauncher(
         chosen: MediaStream? = null,
         offersSubAndDub: Boolean = false,
     ) {
+        context.startActivity(PlayerActivity.newIntent(context, session(media, episodeId, chosen, offersSubAndDub)))
+    }
+
+    /** "Switch source for this show": the choices, and the switch that restarts on the moved entry. */
+    private suspend fun sourceSwitch(media: Media, offersSubAndDub: Boolean): SourceSwitch? {
+        if (!switcher.supports(media)) return null
+        val choices = runCatching { switcher.choices(appContext.stringResource(MR.strings.media_watch_addons)) }
+            .getOrNull().orEmpty()
+        if (choices.isEmpty()) return null
+        val current = switcher.current(media)
+        return SourceSwitch(
+            choices = choices.map { SourceChoice(it.key, it.name) },
+            current = current,
+            currentName = choices.firstOrNull { it.key == current }?.name
+                ?: appContext.stringResource(MR.strings.media_watch_all_sources),
+            switch = { key, episode ->
+                val name = choices.first { it.key == key }.name
+                val moved = switcher.switch(media, key, name)
+                // The rows survive the move: the same episode number goes on.
+                val start = episodeRepository.getByMediaId(moved.id)
+                    .firstOrNull { it.episodeNumber == episode.number }?.id
+                session(moved, start, null, offersSubAndDub)
+            },
+        )
+    }
+
+    private suspend fun session(
+        media: Media,
+        episodeId: Long?,
+        chosen: MediaStream?,
+        offersSubAndDub: Boolean,
+    ): PlaybackSession {
         val host = providers.require(media.sourceId)
         val key = mediaKey(media)
         val category = preferences.preferredCategory(key)
@@ -161,7 +200,7 @@ class MediaPlaybackLauncher(
         val hooks = TrackingPlayerHooks(tracking, media)
         val subtitleLanguage = preferences.subtitleLanguage(key)
         val audioLanguage = preferences.audioLanguage(key)
-        val session = MediaPlayback.session(
+        return MediaPlayback.session(
             media = media,
             episodes = episodes,
             startEpisodeId = episodeId,
@@ -221,7 +260,7 @@ class MediaPlaybackLauncher(
                 tracking.notice.value?.takeIf { it.id == shown.id }?.let { tracking.launch { act(it) } }
             },
             onNoticeDismiss = { shown -> tracking.notice.value?.takeIf { it.id == shown.id }?.let(tracking::dismiss) },
+            sourceSwitch = sourceSwitch(media, offersSubAndDub),
         )
-        context.startActivity(PlayerActivity.newIntent(context, session))
     }
 }

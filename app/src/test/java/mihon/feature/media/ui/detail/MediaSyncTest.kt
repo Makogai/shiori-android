@@ -116,4 +116,28 @@ class MediaSyncTest {
         fresh.inserts shouldBe emptyList()
         fresh.deletes shouldBe emptyList()
     }
+
+    private fun stored(id: Long, number: Double, seen: Boolean = false, positionMs: Long = 0) =
+        MediaEpisode.create("old/$number", "Old $number")
+            .copy(id = id, mediaId = 9, episodeNumber = number, seen = seen, positionMs = positionMs)
+
+    @Test
+    fun `switching source keeps progress per episode number`() {
+        val old = listOf(stored(1, 1.0, seen = true), stored(2, 2.0, positionMs = 500), stored(3, 3.0))
+        val remap = MediaSync.remap(9, old, listOf(remote(1), remote(2), remote(4)), 7)
+        remap.updates.map { it.id to it.url } shouldBe listOf(1L to "/ep/1", 2L to "/ep/2")
+        remap.updates[0].seen shouldBe true
+        remap.updates[1].positionMs shouldBe 500L
+        remap.inserts.map { it.url } shouldBe listOf("/ep/4")
+        remap.deletes shouldBe listOf(3L)
+    }
+
+    @Test
+    fun `a source that counts on from the previous season pairs up in order`() {
+        val old = listOf(stored(1, 13.0, seen = true), stored(2, 14.0))
+        val remap = MediaSync.remap(9, old, listOf(remote(1), remote(2)), 7)
+        remap.updates.map { it.id to it.episodeNumber } shouldBe listOf(1L to 1.0, 2L to 2.0)
+        remap.updates[0].seen shouldBe true
+        remap.deletes shouldBe emptyList()
+    }
 }

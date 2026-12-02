@@ -39,6 +39,7 @@ import tachiyomi.presentation.core.components.GroupedRow
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
+import tachiyomi.presentation.core.screens.EmptyScreenAction
 import tachiyomi.presentation.core.theme.GroupedSection
 import tachiyomi.presentation.core.theme.IosColors
 
@@ -74,6 +75,12 @@ class MediaReposScreen : Screen() {
                     message = stringResource(MR.strings.media_repo_empty),
                     icon = MaterialSymbols.Rounded.Storage,
                     modifier = Modifier.padding(padding),
+                    actions = listOf(
+                        EmptyScreenAction(MR.strings.media_repo_add_ours, MaterialSymbols.Rounded.Add) {
+                            viewModel.addRepository(MediaSourceManager.DEFAULT_REPOSITORY) {}
+                        },
+                        EmptyScreenAction(MR.strings.media_repo_add, MaterialSymbols.Rounded.Storage) { adding = true },
+                    ),
                 )
                 return@Scaffold
             }

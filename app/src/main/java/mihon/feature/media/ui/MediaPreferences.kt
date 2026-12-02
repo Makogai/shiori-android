@@ -69,6 +69,10 @@ class MediaPreferences(
     fun preferredCategory(mediaKey: String): Preference<String> =
         preferenceStore.getString("pref_media_category_${mediaKey.hashCode()}", "")
 
+    /** "Watching from: Stremio add-ons" on an AniList-backed title: its streams come from the add-ons only. */
+    fun addonsOnly(mediaKey: String): Preference<Boolean> =
+        preferenceStore.getBoolean("pref_media_addons_only_${mediaKey.hashCode()}", false)
+
     /** The stream label (server) the user last ended up on for a title. */
     fun rememberedLabel(mediaKey: String): Preference<String> =
         preferenceStore.getString("pref_media_label_${mediaKey.hashCode()}", "")

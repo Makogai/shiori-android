@@ -196,6 +196,8 @@ class ShowPageActions(
     val onOpenRec: (TvRec) -> Unit,
     val onPlay: (EpisodeRow?) -> Unit,
     val onPicker: (EpisodeRow) -> Unit,
+    /** "Match with AniList", for a source's anime without a known AniList entry. */
+    val onMatchAniList: (() -> Unit)? = null,
 )
 
 /**
@@ -445,6 +447,10 @@ private fun showMenu(
             )
         }
         add(AppBar.OverflowAction(stringResource(MR.strings.manga_tracking_tab), onClick = actions.onOpenTracking))
+        val match = actions.onMatchAniList
+        if (match != null && state.kind == MediaKind.ANIME && state.info != null && !state.anilistLinked) {
+            add(AppBar.OverflowAction(stringResource(MR.strings.media_match_anilist), onClick = match))
+        }
         add(AppBar.OverflowAction(stringResource(MR.strings.action_share), onClick = actions.onShare))
         add(AppBar.OverflowAction(stringResource(MR.strings.action_open_in_browser), onClick = actions.onOpenBrowser))
     }

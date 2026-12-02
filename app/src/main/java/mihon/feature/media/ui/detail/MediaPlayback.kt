@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.ui.player.PlaybackSession
 import eu.kanade.tachiyomi.ui.player.PlayerEpisode
 import eu.kanade.tachiyomi.ui.player.PlayerMediaKind
 import eu.kanade.tachiyomi.ui.player.PlayerNotice
+import eu.kanade.tachiyomi.ui.player.SourceSwitch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -93,6 +94,7 @@ object MediaPlayback {
         fallback: suspend (episodeUrl: String, category: String?) -> List<MediaStream> = { _, _ -> emptyList() },
         offersSubAndDub: Boolean = false,
         onKindChosen: (StreamKind) -> Unit = {},
+        sourceSwitch: SourceSwitch? = null,
     ): PlaybackSession {
         val ordered = MediaLibraryGrouping.ordered(episodes)
         val start = startEpisode(ordered, startEpisodeId) ?: error("No episodes")
@@ -165,6 +167,7 @@ object MediaPlayback {
             notices = notices,
             onNoticeAction = onNoticeAction,
             onNoticeDismiss = onNoticeDismiss,
+            sourceSwitch = sourceSwitch,
         )
     }
 

@@ -117,6 +117,10 @@ UPDATE media SET
     notes = :notes
 WHERE id = :id;
 
+moveSource:
+UPDATE media SET source_id = :sourceId, url = :url
+WHERE id = :id;
+
 setParent:
 UPDATE media SET parent_id = :parentId
 WHERE id = :id;

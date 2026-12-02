@@ -109,6 +109,10 @@ class MediaRepositoryImpl(
         )
     }
 
+    override suspend fun moveSource(id: Long, sourceId: Long, url: String) {
+        database.mediaQueries.moveSource(sourceId = sourceId, url = url, id = id)
+    }
+
     override suspend fun setParent(id: Long, parentId: Long?) {
         database.mediaQueries.setParent(parentId = parentId, id = id)
     }

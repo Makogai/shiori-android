@@ -82,6 +82,9 @@ sealed interface PlayerToast {
 
     data object NoOtherKind : PlayerToast
 
+    /** "HiAnime doesn't have this title. Still watching from AniKoto." */
+    data class SourceNotFound(val tried: String, val current: String) : PlayerToast
+
     /** "Dub not available for this episode, playing Sub". */
     data class KindFallback(val wanted: StreamKind, val playing: StreamKind) : PlayerToast
 }
@@ -139,6 +142,10 @@ data class PlayerState(
     val deadEnd: DeadEnd? = null,
     /** A short message, cleared after a few seconds. */
     val toast: PlayerToast? = null,
+    /** "Switch source for this show": the choices, the current one and the one being switched to. */
+    val sourceChoices: List<SourceChoice> = emptyList(),
+    val currentSource: String? = null,
+    val switchingSource: String? = null,
     val sleepTimer: SleepTimer? = null,
     /** Left on a minutes timer, refreshed with the position. */
     val sleepRemainingMs: Long? = null,

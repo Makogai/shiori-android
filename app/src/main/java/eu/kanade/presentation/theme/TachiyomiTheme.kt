@@ -27,6 +27,7 @@ import eu.kanade.presentation.theme.colorscheme.YotsubaColorScheme
 import mihon.app.di.appGraph
 import tachiyomi.presentation.core.theme.IosShapes
 import tachiyomi.presentation.core.theme.iosTypography
+import tachiyomi.presentation.core.util.isTelevision
 
 @Composable
 fun TachiyomiTheme(
@@ -57,7 +58,9 @@ private fun BaseTachiyomiTheme(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val isDark = isSystemInDarkTheme()
+    // A TV is always dark: a light page glares across the room.
+    val isTv = remember(context) { context.isTelevision() }
+    val isDark = isSystemInDarkTheme() || isTv
     MaterialExpressiveTheme(
         colorScheme = remember(appTheme, isDark, isAmoled) {
             getThemeColorScheme(

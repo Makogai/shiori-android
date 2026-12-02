@@ -31,10 +31,12 @@ import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.util.Screen
 import mihon.feature.media.runtime.MediaRepoEntry
+import mihon.feature.media.runtime.MediaSourceManager
 import mihon.feature.media.stremio.ui.StremioAddonsContent
 import mihon.feature.media.ui.MediaChips
 import mihon.feature.media.ui.UnverifiedBadge
 import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.Add
 import mihon.icons.materialsymbols.rounded.Hub
 import mihon.icons.materialsymbols.rounded.Refresh
 import mihon.icons.materialsymbols.rounded.Storage
@@ -62,6 +64,7 @@ class MediaExtensionsScreen(private val initialSegment: Int = 0) : Screen() {
         val viewModel = metroViewModel<MediaExtensionsViewModel>()
         val state by viewModel.state.collectAsStateWithLifecycle()
         val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+        val repos by viewModel.repositories.collectAsStateWithLifecycle()
         var segment by rememberSaveable { mutableIntStateOf(initialSegment) }
 
         Scaffold(
@@ -108,7 +111,18 @@ class MediaExtensionsScreen(private val initialSegment: Int = 0) : Screen() {
                     state.sections.isEmpty && state.query.isBlank() -> EmptyScreen(
                         message = stringResource(MR.strings.media_extensions_empty),
                         icon = MaterialSymbols.Rounded.Storage,
-                        actions = listOf(
+                        actions = listOfNotNull(
+                            // Our repository when it was removed (or never seeded), else a refresh for one that
+                            // hasn't loaded yet: the screen is never a dead end, least of all with a remote.
+                            if (repos.none { it.url == MediaSourceManager.DEFAULT_REPOSITORY }) {
+                                EmptyScreenAction(MR.strings.media_repo_add_ours, MaterialSymbols.Rounded.Add) {
+                                    viewModel.addRepository(MediaSourceManager.DEFAULT_REPOSITORY) {}
+                                }
+                            } else {
+                                EmptyScreenAction(MR.strings.action_webview_refresh, MaterialSymbols.Rounded.Refresh) {
+                                    viewModel.refresh()
+                                }
+                            },
                             EmptyScreenAction(MR.strings.media_repositories, MaterialSymbols.Rounded.Storage) {
                                 navigator.push(MediaReposScreen())
                             },

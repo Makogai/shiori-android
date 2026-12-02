@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.updater
 
+import android.os.Build
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.network.GET
@@ -30,12 +31,13 @@ class AppUpdateChecker(
                     .parseAs<List<GithubRelease>>()
             }
         }
-        val (release, apk) = ShioriRelease.pick(releases, BuildConfig.SHIORI_APK_ASSET, BuildConfig.VERSION_CODE)
+        val assets = ShioriRelease.assetNames(BuildConfig.SHIORI_APK_ASSET, Build.SUPPORTED_ABIS.toList())
+        val (release, apk) = ShioriRelease.pick(releases, assets, BuildConfig.VERSION_CODE)
             ?: return GetApplicationRelease.Result.NoNewUpdate
         return GetApplicationRelease.Result.NewUpdate(
             Release(
                 version = release.version,
-                info = ShioriRelease.combinedNotes(releases, BuildConfig.SHIORI_APK_ASSET, BuildConfig.VERSION_CODE),
+                info = ShioriRelease.combinedNotes(releases, assets, BuildConfig.VERSION_CODE),
                 releaseLink = release.releaseLink,
                 downloadLink = apk.downloadLink,
             ),

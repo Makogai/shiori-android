@@ -4,6 +4,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.Dialog
@@ -14,6 +15,7 @@ import cafe.adriel.voyager.core.screen.Screen
 import cafe.adriel.voyager.navigator.Navigator
 import eu.kanade.presentation.util.ScreenTransition
 import eu.kanade.presentation.util.isTabletUi
+import tachiyomi.presentation.core.util.tvFocusOnEnter
 import tachiyomi.presentation.core.components.AdaptiveSheet as AdaptiveSheetImpl
 
 @OptIn(InternalVoyagerApi::class)
@@ -78,7 +80,8 @@ fun AdaptiveSheet(
             onDismissRequest = onDismissRequest,
             modifier = modifier,
         ) {
-            content()
+            // On TV the sheet's window opens with nothing focused; the remote starts on its first control.
+            Box(Modifier.tvFocusOnEnter()) { content() }
         }
     }
 }

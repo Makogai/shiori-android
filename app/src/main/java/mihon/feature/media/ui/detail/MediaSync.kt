@@ -76,6 +76,49 @@ class MediaSync(
         return media
     }
 
+    /**
+     * "Watching from": moves [media] to [url] on [sourceId] with the new source's [episodes], keeping progress per
+     * episode number (not per address), and the entry's tracks, history and library state. A row the user left on
+     * the target before (browsed, never kept) gives its progress and makes way.
+     */
+    suspend fun moveTo(
+        media: Media,
+        sourceId: Long,
+        url: String,
+        detail: MediaDetail,
+        episodes: List<RemoteEpisode>,
+        now: Long = System.currentTimeMillis(),
+    ): Media {
+        var stored = episodeRepository.getByMediaId(media.id)
+        mediaRepository.getByUrlAndSourceId(url, sourceId)?.takeIf { it.id != media.id }?.let { other ->
+            val theirs = episodeRepository.getByMediaId(other.id).filter { it.seen || it.positionMs > 0 }
+            val mine = stored.associateBy { it.episodeNumber }
+            theirs.forEach { episode ->
+                val own = mine[episode.episodeNumber] ?: return@forEach
+                if (!own.seen && (episode.seen || episode.positionMs > own.positionMs)) {
+                    episodeRepository.updateProgress(own.id, episode.seen, episode.positionMs, episode.durationMs)
+                }
+            }
+            mediaRepository.delete(other.id)
+            stored = episodeRepository.getByMediaId(media.id)
+        }
+        mediaRepository.moveSource(media.id, sourceId, url)
+        val remap = remap(media.id, stored, episodes, now)
+        if (remap.deletes.isNotEmpty()) episodeRepository.delete(remap.deletes)
+        remap.updates.forEach {
+            episodeRepository.updateUrl(it.id, it.url)
+            episodeRepository.update(it)
+        }
+        if (remap.inserts.isNotEmpty()) episodeRepository.insert(remap.inserts)
+        listOfNotNull(
+            detail.malId?.let { "mal" to it.toString() },
+            detail.anilistId?.let { "anilist" to it.toString() },
+        ).forEach { (provider, id) -> mediaRepository.upsertExternalId(MediaExternalId(media.id, provider, id)) }
+        val moved = media.copy(sourceId = sourceId, url = url, lastUpdate = now)
+        mediaRepository.update(moved)
+        return moved
+    }
+
     /** @return the episodes that are new for the user: none on a title's first sync. */
     suspend fun syncEpisodes(
         mediaId: Long,
@@ -144,6 +187,52 @@ class MediaSync(
                 }
             }
             return Diff(inserts, updates, deletes, progress)
+        }
+
+        data class Remap(val updates: List<MediaEpisode>, val inserts: List<MediaEpisode>, val deletes: List<Long>)
+
+        /**
+         * The stored episodes on a new source: each new episode takes over the stored row with its number (that row's
+         * progress, a new address); rows the new source doesn't have go. When the numbers hardly overlap (a source that
+         * counts on from the previous season), they pair up in order instead.
+         */
+        fun remap(mediaId: Long, stored: List<MediaEpisode>, remote: List<RemoteEpisode>, now: Long): Remap {
+            val fresh = remote.distinctBy { episodeKey(it.url) }.mapIndexed { index, episode ->
+                fromRemote(mediaId, episode, index, now)
+            }
+            val ordered = stored.sortedWith(compareBy({ it.seasonNumber }, { it.episodeNumber }))
+            val numbers = stored.map { it.episodeNumber }.toSet()
+            val overlap = fresh.count { it.episodeNumber in numbers }
+            val byOrder = overlap * 2 < minOf(stored.size, fresh.size)
+            val pool = if (byOrder) {
+                fresh.sortedWith(compareBy({ it.seasonNumber }, { it.episodeNumber }))
+                    .mapIndexed { index, episode -> episode to ordered.getOrNull(index) }
+            } else {
+                // One row per number: the one with the most progress.
+                val best = stored.groupBy { it.episodeNumber }.mapValues { (_, rows) ->
+                    rows.maxWith(compareBy<MediaEpisode>({ it.seen }, { it.positionMs }, { -it.id }))
+                }
+                fresh.map { it to best[it.episodeNumber] }
+            }
+            val used = mutableSetOf<Long>()
+            val updates = mutableListOf<MediaEpisode>()
+            val inserts = mutableListOf<MediaEpisode>()
+            pool.forEach { (episode, own) ->
+                if (own == null || !used.add(own.id)) {
+                    inserts += episode
+                } else {
+                    updates += own.copy(
+                        url = episode.url,
+                        name = episode.name,
+                        episodeNumber = episode.episodeNumber,
+                        seasonNumber = episode.seasonNumber,
+                        sourceOrder = episode.sourceOrder,
+                        filler = episode.filler,
+                        previewUrl = episode.previewUrl ?: own.previewUrl,
+                    )
+                }
+            }
+            return Remap(updates, inserts, stored.map { it.id }.filterNot { it in used })
         }
 
         fun fromRemote(mediaId: Long, episode: RemoteEpisode, index: Int, now: Long) =

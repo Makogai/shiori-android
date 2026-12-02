@@ -62,8 +62,8 @@ android {
     defaultConfig {
         applicationId = if (shioriSocial) "app.mihon.friends" else "app.shiori"
 
-        versionCode = 62
-        versionName = "0.22.2"
+        versionCode = 63
+        versionName = "0.22.3"
 
         buildConfigField("boolean", "TELEMETRY_INCLUDED", "${Config.includeTelemetry}")
         buildConfigField("boolean", "UPDATER_ENABLED", "${Config.enableUpdater}")
@@ -287,6 +287,7 @@ dependencies {
     debugImplementation(libs.androidx.compose.uiTooling)
     implementation(libs.androidx.compose.uiToolingPreview)
     implementation(libs.androidx.compose.uiUtil)
+    implementation(libs.androidx.tvMaterial)
     implementation(libs.androidx.navigationEvent)
 
     implementation(libs.androidx.interpolator)
@@ -299,6 +300,12 @@ dependencies {
     implementation(libs.bundles.kotlinx.coroutines)
 
     implementation(libs.kotlinx.datetime)
+
+    // Phone to TV transfer: the QR code (TV) and the scanner (phone)
+    implementation(libs.zxing.core)
+    implementation(libs.zxing.android.embedded) {
+        exclude(group = "com.google.zxing", module = "core")
+    }
 
     // AndroidX libraries
     implementation(libs.androidx.annotation)

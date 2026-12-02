@@ -125,6 +125,7 @@ import mihon.feature.habits.TodayScreen
 import mihon.feature.sourcehealth.SourceHealthMonitor
 import mihon.feature.sourcehealth.SourceHealthScreen
 import mihon.feature.support.SupportUsScreen
+import mihon.feature.tv.TvRootScreen
 import mihon.feature.whatsnew.WhatsNewSheet
 import mihon.feature.whatsnew.shouldShowWhatsNew
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -139,6 +140,7 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.util.LocalIsTv
 import tachiyomi.presentation.core.util.collectAsState
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -247,7 +249,7 @@ class MainActivity : BaseActivity() {
             }
 
             Navigator(
-                screen = HomeScreen,
+                screen = if (LocalIsTv.current) TvRootScreen else HomeScreen,
                 disposeBehavior = NavigatorDisposeBehavior(disposeNestedNavigators = false, disposeSteps = true),
             ) { navigator ->
                 LaunchedEffect(navigator) {
@@ -421,7 +423,11 @@ class MainActivity : BaseActivity() {
     private fun ShowOnboarding() {
         val navigator = LocalNavigator.currentOrThrow
 
+        // TVs open straight on their own shell: the onboarding is the phone's setup flow (themes, storage,
+        // permissions) and Back doesn't leave it, so a TV that never finished it showed it on every launch.
+        val isTv = LocalIsTv.current
         LaunchedEffect(Unit) {
+            if (isTv) return@LaunchedEffect
             if (!preferences.shownOnboardingFlow.get() && navigator.lastItem !is OnboardingScreen) {
                 navigator.push(OnboardingScreen())
             }

@@ -36,6 +36,8 @@ import eu.kanade.presentation.util.LocalBackPress
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.R
 import mihon.app.di.appGraph
+import mihon.feature.transfer.ReceiveFromPhoneScreen
+import mihon.feature.transfer.SendToTvScreen
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.ChromeReaderMode
 import mihon.icons.materialsymbols.rounded.Code
@@ -53,6 +55,7 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
+import tachiyomi.presentation.core.util.isTelevision
 import androidx.compose.ui.res.stringResource as androidStringResource
 import cafe.adriel.voyager.core.screen.Screen as VoyagerScreen
 
@@ -84,9 +87,14 @@ object SettingsMainScreen : Screen() {
         val navigator = LocalNavigator.currentOrThrow
         val backPress = LocalBackPress.currentOrThrow
         val containerColor = if (twoPane) getPalerSurface() else MaterialTheme.colorScheme.surface
-        val mediaEnabled by LocalContext.current.appGraph.mediaPreferences.enabled.collectAsState()
-        val items = remember(mediaEnabled) {
-            allItems.filter { mediaEnabled || it.screen != SettingsWatchingScreen }
+        val context = LocalContext.current
+        val mediaEnabled by context.appGraph.mediaPreferences.enabled.collectAsState()
+        val isTv = remember(context) { context.isTelevision() }
+        val items = remember(mediaEnabled, isTv) {
+            val otherSide = if (isTv) SendToTvScreen else ReceiveFromPhoneScreen
+            allItems.filter { (mediaEnabled || it.screen != SettingsWatchingScreen) && it.screen != otherSide }
+                // A TV is set up from the phone: that comes first in its settings, not under Advanced.
+                .sortedByDescending { isTv && it.screen == ReceiveFromPhoneScreen }
         }
         val topBarState = rememberTopAppBarState()
 
@@ -241,6 +249,18 @@ object SettingsMainScreen : Screen() {
             subtitleRes = MR.strings.pref_advanced_summary,
             icon = MaterialSymbols.Rounded.Code,
             screen = SettingsAdvancedScreen,
+        ),
+        Item(
+            titleRes = MR.strings.transfer_send_title,
+            subtitleRes = MR.strings.transfer_send_summary,
+            icon = MaterialSymbols.Rounded.SmartDisplay,
+            screen = SendToTvScreen,
+        ),
+        Item(
+            titleRes = MR.strings.transfer_receive_title,
+            subtitleRes = MR.strings.transfer_receive_summary,
+            icon = MaterialSymbols.Rounded.Sync,
+            screen = ReceiveFromPhoneScreen,
         ),
         Item(
             titleRes = MR.strings.pref_category_about,

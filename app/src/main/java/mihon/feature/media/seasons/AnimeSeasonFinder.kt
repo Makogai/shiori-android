@@ -10,9 +10,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import mihon.feature.media.anilist.AniListAnimeProvider
 import mihon.feature.media.runtime.MediaItem
 import mihon.feature.media.runtime.MediaSourceManager
 import mihon.feature.tracklibrary.TitleMatcher
+import shiori.domain.media.model.MediaSources
 import java.io.File
 import kotlin.math.abs
 
@@ -81,6 +83,10 @@ class AnimeSeasonFinder(private val manager: MediaSourceManager, private val map
 
     /** The remembered entry, else a search; null when the source doesn't have the season. */
     suspend fun find(season: AnimeSeason, list: AnimeSeasonList, sourceId: Long): AnimeSeasonSourceMap.Hit? {
+        // An AniList-backed page has every season: the season's own AniList page.
+        if (sourceId == MediaSources.ANILIST_ID) {
+            return AnimeSeasonSourceMap.Hit(AniListAnimeProvider.url(season.id), season.title, season.cover)
+        }
         map.hit(sourceId, season.id)?.let { return it }
         if (map.missedRecently(sourceId, season.id)) return null
         manager.start()

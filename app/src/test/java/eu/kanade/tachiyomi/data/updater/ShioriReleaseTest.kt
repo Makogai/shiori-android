@@ -40,9 +40,24 @@ class ShioriReleaseTest {
             release("v0.21.3-39", "Shiori-Friends-arm64.apk"),
         )
 
-        ShioriRelease.pick(releases, "Shiori-Friends-arm64.apk", 40)?.first?.version shouldBe "v0.21.3-41"
-        ShioriRelease.pick(releases, "Shiori-arm64.apk", 40)?.first?.version shouldBe "v0.21.3-42"
-        ShioriRelease.pick(releases, "Shiori-Friends-arm64.apk", 41) shouldBe null
+        ShioriRelease.pick(releases, listOf("Shiori-Friends-arm64.apk"), 40)?.first?.version shouldBe "v0.21.3-41"
+        ShioriRelease.pick(releases, listOf("Shiori-arm64.apk"), 40)?.first?.version shouldBe "v0.21.3-42"
+        ShioriRelease.pick(releases, listOf("Shiori-Friends-arm64.apk"), 41) shouldBe null
+    }
+
+    @Test
+    fun `32-bit devices take the armeabi-v7a APK, else the arm64 one of older releases`() {
+        val v7 = ShioriRelease.assetNames(FRIENDS, listOf("armeabi-v7a", "armeabi"))
+        v7 shouldBe listOf("Shiori-Friends-armeabi-v7a.apk", FRIENDS)
+        ShioriRelease.assetNames(FRIENDS, listOf("arm64-v8a", "armeabi-v7a")) shouldBe listOf(FRIENDS)
+
+        val releases = listOf(
+            release("v0.21.3-41", FRIENDS),
+            release("v0.21.3-42", FRIENDS, "Shiori-Friends-armeabi-v7a.apk"),
+        )
+        ShioriRelease.pick(releases, v7, 40)?.second?.name shouldBe "Shiori-Friends-armeabi-v7a.apk"
+        ShioriRelease.pick(releases, v7, 40)?.first?.version shouldBe "v0.21.3-42"
+        ShioriRelease.pick(releases.take(1), v7, 40)?.second?.name shouldBe FRIENDS
     }
 
     @Test
@@ -52,9 +67,9 @@ class ShioriReleaseTest {
             release("v0.21.3-41", FRIENDS, info = "forty-one"),
             release("v0.21.3-39", FRIENDS, info = "old"),
         )
-        ShioriRelease.combinedNotes(releases, FRIENDS, 39) shouldBe
+        ShioriRelease.combinedNotes(releases, listOf(FRIENDS), 39) shouldBe
             "### v0.21.3-41\nforty-one\n\n### v0.21.3-40\nforty"
-        ShioriRelease.combinedNotes(releases, FRIENDS, 40) shouldBe "forty-one"
+        ShioriRelease.combinedNotes(releases, listOf(FRIENDS), 40) shouldBe "forty-one"
     }
 
     private companion object {
