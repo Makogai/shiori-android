@@ -69,7 +69,9 @@ import soup.compose.material.motion.animation.materialFadeThroughOut
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.LocalFloatingBarInset
 import tachiyomi.presentation.core.i18n.pluralStringResource
+import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
+import androidx.compose.runtime.collectAsState as collectFlowAsState
 
 object HomeScreen : Screen() {
 
@@ -217,12 +219,20 @@ object HomeScreen : Screen() {
         val scope = rememberCoroutineScope()
         val selected = tabNavigator.current::class == tab::class
         val badge = tabBadge(tab)
+        val friendsWaiting = if (tab is MoreTab) friendsPending() else 0
         return FloatingTabItem(
             title = tab.options.title,
             icon = tab.options.icon!!,
             selected = selected,
             badge = badge.first,
             badgeDescription = badge.second,
+            dot = friendsWaiting > 0,
+            dotDescription = if (friendsWaiting > 0) {
+                stringResource(MR.strings.account_friends) + ", " +
+                    stringResource(MR.strings.account_friends_badge, friendsWaiting)
+            } else {
+                null
+            },
             onClick = {
                 if (!selected) {
                     tabNavigator.current = tab
@@ -265,10 +275,22 @@ object HomeScreen : Screen() {
                         )
                     }
                 }
+            } else if (item.dot) {
+                {
+                    Badge(Modifier.semantics { item.dotDescription?.let { contentDescription = it } })
+                }
             } else {
                 null
             },
         )
+    }
+
+    /** Unseen recommendations and friend requests, for the dot on the Settings tab; 0 when signed out. */
+    @Composable
+    private fun friendsPending(): Int {
+        val account = LocalContext.current.appGraph.yorinAccount
+        val social by account.social.collectFlowAsState()
+        return social.pending
     }
 
     /** The count shown on [tab] and how a screen reader reads it. */

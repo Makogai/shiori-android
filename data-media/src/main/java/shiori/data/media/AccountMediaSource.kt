@@ -79,6 +79,7 @@ class AccountMediaSource(private val database: MediaDatabase) {
     fun changes(): Flow<Unit> = merge(
         q.accountSignalMedia().asFlow(),
         q.accountSignalEpisode().asFlow(),
+        q.accountSignalHistory().asFlow(),
         q.accountSignalCategory().asFlow(),
         q.accountSignalMediaCategory().asFlow(),
     ).map { }
@@ -126,6 +127,9 @@ class AccountMediaSource(private val database: MediaDatabase) {
     }
 
     suspend fun deleteCategory(id: Long) = q.accountDeleteCategory(id)
+
+    /** Records [lastSeen] as the episode's last watch time unless this device watched it later. */
+    suspend fun setLastSeen(id: Long, lastSeen: Long) = q.accountSetLastSeen(id, lastSeen)
 
     suspend fun setEpisode(id: Long, seen: Boolean?, positionMs: Long?, durationMs: Long) {
         if (seen != null) q.accountSetSeen(seen, id)

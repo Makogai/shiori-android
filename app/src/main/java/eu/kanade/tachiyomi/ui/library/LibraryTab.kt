@@ -53,6 +53,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import mihon.feature.account.LibraryFriendsRow
 import mihon.feature.friends.cards.CardAlbumScreen
 import mihon.feature.friends.cards.CardDetailScreen
 import mihon.feature.friends.cards.CardsHubScreen
@@ -267,6 +268,7 @@ data object LibraryTab : Tab {
                             {
                                 Column {
                                     TodayPill()
+                                    LibraryFriendsRow()
                                     LibraryArenaCard(
                                         leagueSummary,
                                         onClick = { navigator.push(ArenaScreen()) },

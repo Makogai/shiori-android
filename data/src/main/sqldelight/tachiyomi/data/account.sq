@@ -4,7 +4,8 @@ accountTitles:
 SELECT id, source_id, remote_url, remote_title, remote_cover, user_favorite_at
 FROM manga
 WHERE user_favorite_at IS NOT NULL
-OR id IN (SELECT manga_id FROM chapter WHERE user_read = 1 OR user_last_page_read > 0);
+OR id IN (SELECT manga_id FROM chapter WHERE user_read = 1 OR user_last_page_read > 0)
+OR id IN (SELECT manga_id FROM history WHERE read_at IS NOT NULL);
 
 accountTitle:
 SELECT id, source_id, remote_url, remote_title, remote_cover, user_favorite_at
@@ -16,7 +17,7 @@ SELECT C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_chapter_number, C
     H.read_at
 FROM chapter C
 LEFT JOIN history H ON H.chapter_id = C.id
-WHERE C.user_read = 1 OR C.user_last_page_read > 0;
+WHERE C.user_read = 1 OR C.user_last_page_read > 0 OR H.read_at IS NOT NULL;
 
 accountChapters:
 SELECT C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_chapter_number, C.user_read, C.user_last_page_read,
@@ -84,6 +85,19 @@ SELECT count(*) FROM manga;
 
 accountSignalChapter:
 SELECT count(*) FROM chapter;
+
+accountSignalHistory:
+SELECT count(*) FROM history;
+
+-- A read time from another device: never moves a later time here backwards.
+accountSetReadAt:
+INSERT INTO history(manga_id, chapter_id, read_at, read_duration)
+SELECT manga_id, id, :readAt, 0
+FROM chapter
+WHERE id = :chapterId
+ON CONFLICT(chapter_id) DO UPDATE SET
+    read_at = excluded.read_at
+WHERE history.read_at IS NULL OR history.read_at < excluded.read_at;
 
 accountSignalCategory:
 SELECT count(*) FROM category;

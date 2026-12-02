@@ -17,6 +17,7 @@ import eu.kanade.presentation.more.settings.screen.about.AboutScreen
 import eu.kanade.tachiyomi.ui.more.DownloadQueueState
 import eu.kanade.tachiyomi.ui.setting.SettingsScreen
 import mihon.app.di.appGraph
+import mihon.feature.account.AccountSettingsRows
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.ChromeReaderMode
 import mihon.icons.materialsymbols.automirroredrounded.Help
@@ -32,7 +33,6 @@ import mihon.icons.materialsymbols.rounded.Eyeglasses2
 import mihon.icons.materialsymbols.rounded.Info
 import mihon.icons.materialsymbols.rounded.Lock
 import mihon.icons.materialsymbols.rounded.Palette
-import mihon.icons.materialsymbols.rounded.Person
 import mihon.icons.materialsymbols.rounded.QueryStats
 import mihon.icons.materialsymbols.rounded.SmartDisplay
 import mihon.icons.materialsymbols.rounded.Storage
@@ -72,6 +72,7 @@ fun MoreScreen(
     onClickSettings: (SettingsScreen.Destination) -> Unit,
     onClickSupport: () -> Unit,
     onClickAccount: () -> Unit,
+    onClickFriends: () -> Unit,
     onClickSendToTv: () -> Unit,
 ) {
     val uriHandler = LocalUriHandler.current
@@ -99,15 +100,11 @@ fun MoreScreen(
             }
             item {
                 // Like the iOS app's account row at the top of Settings.
-                GroupedSection(modifier = Modifier.padding(top = 16.dp)) {
-                    GroupedRow(
-                        title = stringResource(MR.strings.account_title),
-                        subtitle = stringResource(MR.strings.account_summary),
-                        icon = MaterialSymbols.Rounded.Person,
-                        iconColor = IosColors.Blue,
-                        onClick = onClickAccount,
-                    )
-                }
+                AccountSettingsRows(
+                    onClickAccount = onClickAccount,
+                    onClickFriends = onClickFriends,
+                    modifier = Modifier.padding(top = 16.dp),
+                )
             }
             item {
                 GroupedSection(modifier = Modifier.padding(top = SectionGap)) {

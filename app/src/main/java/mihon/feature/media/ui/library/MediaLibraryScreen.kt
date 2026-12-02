@@ -68,6 +68,7 @@ import eu.kanade.presentation.components.tabRootScrollBehavior
 import eu.kanade.tachiyomi.ui.home.HomeScreen
 import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
+import mihon.feature.account.LibraryFriendsRow
 import mihon.feature.media.seasons.SeasonBadge
 import mihon.feature.media.tracking.ui.TrackBadgeDot
 import mihon.feature.media.ui.MediaMode
@@ -250,6 +251,9 @@ fun MediaLibraryScreen(mode: MediaMode) {
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
                             )
                         }
+                    }
+                    if (selection.isEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "friends") { LibraryFriendsRow() }
                     }
                     if (showContinue && continueWatching.isNotEmpty() && selection.isEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "continue") {

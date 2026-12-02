@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import mihon.feature.account.AccountSettingsScreen
+import mihon.feature.account.FriendsScreen
 import mihon.feature.friends.ui.ArenaScreen
 import mihon.feature.media.download.ui.MediaDownloadsScreen
 import mihon.feature.support.SupportUsScreen
@@ -78,6 +79,7 @@ data object MoreTab : Tab {
             onClickSettings = { navigator.push(SettingsScreen(it)) },
             onClickSupport = { navigator.push(SupportUsScreen()) },
             onClickAccount = { navigator.push(AccountSettingsScreen) },
+            onClickFriends = { navigator.push(FriendsScreen) },
             onClickSendToTv = { navigator.push(SendToTvScreen) },
         )
     }

@@ -96,11 +96,12 @@ class SyncEngineTest {
                 LocalRow(SyncTable.LIBRARY, key, kind, data, hint, Target.Manga(nextId++))
         }
 
-        fun chapter(item: String, url: String, read: Boolean, page: Long = 0, hint: Long = 0) {
+        fun chapter(item: String, url: String, read: Boolean, page: Long = 0, hint: Long = 0, readAt: Long? = null) {
             val key = Keys.progress(item, Keys.chapter(url))
             val data = buildJsonObject {
                 put("read", read)
                 put("last_page", page)
+                readAt?.let { put("read_at", it) }
             }
             val target = rows[SyncTable.PROGRESS to key]?.target ?: Target.Chapter(nextId++)
             rows[SyncTable.PROGRESS to key] = LocalRow(SyncTable.PROGRESS, key, null, data, hint, target)
@@ -127,10 +128,13 @@ class SyncEngineTest {
                 when (c) {
                     is LocalChange.Chapter -> {
                         val (id, row) = rows.entries.first { it.value.target == Target.Chapter(c.id) }.toPair()
+                        // The history keeps the later time, as the app's upsert does.
+                        val here = row.data["read_at"]?.jsonPrimitive?.long ?: 0
                         val data = JsonObject(
                             row.data + listOfNotNull(
                                 c.read?.let { "read" to JsonPrimitive(it) },
                                 c.lastPage?.let { "last_page" to JsonPrimitive(it) },
+                                c.readAt?.takeIf { it > here }?.let { "read_at" to JsonPrimitive(it) },
                             ),
                         )
                         rows[id] = row.copy(data = data)
@@ -146,13 +150,14 @@ class SyncEngineTest {
         }
     }
 
-    private fun cloudChapter(item: String, url: String, read: Boolean, at: Long) = SyncRow(
+    private fun cloudChapter(item: String, url: String, read: Boolean, at: Long, readAt: Long? = null) = SyncRow(
         SyncTable.PROGRESS,
         Keys.progress(item, Keys.chapter(url)),
         null,
         buildJsonObject {
             put("read", read)
             put("last_page", 0)
+            readAt?.let { put("read_at", it) }
         },
         at,
         false,
@@ -274,6 +279,81 @@ class SyncEngineTest {
         device.title("manga:1:/a", favorite = false)
         engine.run("t", "u")
         cloud.rows[SyncTable.LIBRARY to "manga:1:/a"]!!.first.updatedAt shouldBe T0 + 3_600_000
+    }
+
+    private fun Cloud.readAt(key: String) = rows[SyncTable.PROGRESS to key]!!.first.data["read_at"]?.jsonPrimitive?.long
+
+    private fun Device.readAt(key: String) = data(SyncTable.PROGRESS, key)!!["read_at"]?.jsonPrimitive?.long
+
+    @Test
+    fun `history times are pushed, and re-reading a read chapter is a change`() = runTest {
+        var now = T0
+        val cloud = Cloud { now }
+        val device = Device()
+        val key = "manga:1:/a\nch:/a/1"
+        device.title("manga:1:/a", favorite = true, hint = T0 - 1)
+        device.chapter("manga:1:/a", "/a/1", read = true, hint = T0 - 10, readAt = T0 - 10)
+        val engine = SyncEngine(cloud.server.api(), inMemoryStore(), device) { now }
+        engine.run("t", "u")
+        cloud.readAt(key) shouldBe T0 - 10
+
+        // Read again: only the history time moved.
+        now = T0 + 60_000
+        device.chapter("manga:1:/a", "/a/1", read = true, hint = now, readAt = now)
+        engine.scan() shouldBe true
+        engine.run("t", "u").pushed shouldBe 1
+        cloud.readAt(key) shouldBe T0 + 60_000
+
+        // Nothing more to send.
+        now = T0 + 120_000
+        engine.run("t", "u").pushed shouldBe 0
+    }
+
+    @Test
+    fun `an incoming history time is applied, never moves a later one back, and doesn't loop`() = runTest {
+        var now = T0
+        val cloud = Cloud { now }
+        val device = Device()
+        val a = "manga:1:/a\nch:/a/1"
+        val b = "manga:1:/a\nch:/a/2"
+        device.title("manga:1:/a", favorite = true, hint = T0 - 1)
+        device.chapter("manga:1:/a", "/a/1", read = true, hint = T0 - 100, readAt = T0 - 100)
+        device.chapter("manga:1:/a", "/a/2", read = true, hint = T0 - 100, readAt = T0 + 500_000)
+        val engine = SyncEngine(cloud.server.api(), inMemoryStore(), device) { now }
+        engine.run("t", "u")
+
+        // Another device read both later (by its row times); its read times: later for /a/1, earlier for /a/2.
+        cloud.put(cloudChapter("manga:1:/a", "/a/1", read = true, at = T0 + 60_000, readAt = T0 + 50_000))
+        cloud.put(cloudChapter("manga:1:/a", "/a/2", read = true, at = T0 + 60_000, readAt = T0 + 40_000))
+        now = T0 + 120_000
+        engine.run("t", "u")
+        device.changes.filterIsInstance<LocalChange.Chapter>().mapNotNull { it.readAt }.toSet() shouldBe
+            setOf(T0 + 50_000, T0 + 40_000)
+        device.readAt(a) shouldBe T0 + 50_000
+        device.readAt(b) shouldBe T0 + 500_000
+
+        // The later time here goes back to the cloud once; then both sides agree and nothing moves.
+        now = T0 + 180_000
+        engine.run("t", "u")
+        cloud.readAt(b) shouldBe T0 + 500_000
+        cloud.readAt(a) shouldBe T0 + 50_000
+        now = T0 + 240_000
+        engine.scan() shouldBe false
+        engine.run("t", "u").pushed shouldBe 0
+        engine.run("t", "u").applied shouldBe 0
+    }
+
+    @Test
+    fun `fingerprints stored before history times don't count as changes`() {
+        val data = buildJsonObject {
+            put("read", true)
+            put("last_page", 3)
+            put("read_at", 42)
+        }
+        val fp = Rows.fingerprint(SyncTable.PROGRESS, "manga:1:/a\nch:/a/1", data)
+        Rows.isLegacyOf("r=true|p=3", fp) shouldBe true
+        Rows.isLegacyOf("r=true|p=4", fp) shouldBe false
+        Rows.isLegacyOf("r=true|p=3|h=41", fp) shouldBe false
     }
 
     companion object {

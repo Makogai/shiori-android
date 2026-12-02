@@ -35,6 +35,7 @@ import mihon.icons.materialsymbols.rounded.Code
 import mihon.icons.materialsymbols.rounded.Download
 import mihon.icons.materialsymbols.rounded.Explore
 import mihon.icons.materialsymbols.rounded.Favorite
+import mihon.icons.materialsymbols.rounded.Group
 import mihon.icons.materialsymbols.rounded.Info
 import mihon.icons.materialsymbols.rounded.LocalFireDepartment
 import mihon.icons.materialsymbols.rounded.LocalLibrary
@@ -45,10 +46,13 @@ import mihon.icons.materialsymbols.rounded.Photo
 import mihon.icons.materialsymbols.rounded.Public
 import mihon.icons.materialsymbols.rounded.RocketLaunch
 import mihon.icons.materialsymbols.rounded.Schedule
+import mihon.icons.materialsymbols.rounded.Search
 import mihon.icons.materialsymbols.rounded.Share
 import mihon.icons.materialsymbols.rounded.SmartDisplay
 import mihon.icons.materialsymbols.rounded.Storage
 import mihon.icons.materialsymbols.rounded.Subtitles
+import mihon.icons.materialsymbols.rounded.SwapHoriz
+import mihon.icons.materialsymbols.rounded.Sync
 import mihon.icons.materialsymbols.rounded.Verified
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.i18n.MR
@@ -59,10 +63,13 @@ import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.theme.GroupedSection
 import tachiyomi.presentation.core.util.collectAsState
 
-private class Highlight(val icon: ImageVector, val color: Color, val title: StringResource, val detail: StringResource)
+internal class Highlight(val icon: ImageVector, val color: Color, val title: StringResource, val detail: StringResource)
 
-/** Highlights per versionCode, newest last; add an entry for each release that has news. */
-private val notesByVersion: List<Pair<Int, List<Highlight>>> = listOf(
+/**
+ * Highlights per versionCode, newest last. Every release adds an entry for its versionCode (WhatsNewNotesTest fails
+ * otherwise), so each update says what changed.
+ */
+internal val notesByVersion: List<Pair<Int, List<Highlight>>> = listOf(
     41 to listOf(
         Highlight(
             MaterialSymbols.Rounded.Favorite,
@@ -361,6 +368,46 @@ private val notesByVersion: List<Pair<Int, List<Highlight>>> = listOf(
             MR.strings.whats_new_58_play,
         ),
     ),
+    63 to listOf(
+        Highlight(
+            MaterialSymbols.Rounded.SmartDisplay,
+            Color(0xFF5856D6),
+            MR.strings.whats_new_63_tv_title,
+            MR.strings.whats_new_63_tv,
+        ),
+        Highlight(
+            MaterialSymbols.Rounded.Share,
+            Color(0xFF007AFF),
+            MR.strings.whats_new_63_send_title,
+            MR.strings.whats_new_63_send,
+        ),
+        Highlight(
+            MaterialSymbols.Rounded.Search,
+            Color(0xFF34C759),
+            MR.strings.whats_new_63_anilist_title,
+            MR.strings.whats_new_63_anilist,
+        ),
+        Highlight(
+            MaterialSymbols.Rounded.SwapHoriz,
+            Color(0xFFFF9500),
+            MR.strings.whats_new_63_watching_title,
+            MR.strings.whats_new_63_watching,
+        ),
+    ),
+    ACCOUNTS_SHOWCASE_VERSION to listOf(
+        Highlight(
+            MaterialSymbols.Rounded.Sync,
+            Color(0xFF007AFF),
+            MR.strings.whats_new_65_accounts_title,
+            MR.strings.whats_new_65_accounts,
+        ),
+        Highlight(
+            MaterialSymbols.Rounded.Group,
+            Color(0xFFFF2D55),
+            MR.strings.whats_new_65_friends_title,
+            MR.strings.whats_new_65_friends,
+        ),
+    ),
 )
 
 /** The notes to show: every release after [sinceVersion] (so a skipped update isn't missed), else the latest. */
@@ -373,10 +420,11 @@ fun shouldShowWhatsNew(seenVersion: Int, currentVersion: Int, onboarded: Boolean
 
 /** The release's highlights and switches for the settings it introduced, shown once after each update. */
 @Composable
-fun WhatsNewSheet(sinceVersion: Int = 0, onDismissRequest: () -> Unit) {
+fun WhatsNewSheet(sinceVersion: Int = 0, onSetUpAccount: () -> Unit = {}, onDismissRequest: () -> Unit) {
     val versions = whatsNewVersions(sinceVersion)
     // Releases with a showcase open with it, newest first; older notes, if any, follow.
-    val showcases = listOf(BRAND_SHOWCASE_VERSION, MEDIA_SHOWCASE_VERSION).filter { it in versions }
+    val showcases = listOf(ACCOUNTS_SHOWCASE_VERSION, BRAND_SHOWCASE_VERSION, MEDIA_SHOWCASE_VERSION)
+        .filter { it in versions }
     val listed = versions - showcases.toSet()
     var step by rememberSaveable { mutableIntStateOf(0) }
     if (step < showcases.size) {
@@ -386,6 +434,14 @@ fun WhatsNewSheet(sinceVersion: Int = 0, onDismissRequest: () -> Unit) {
         AdaptiveSheet(onDismissRequest = onDismissRequest) {
             key(step) {
                 when (showcases[step]) {
+                    ACCOUNTS_SHOWCASE_VERSION -> AccountsShowcase(
+                        onFinish = onFinish,
+                        finishLabel = finishLabel,
+                        onSetUp = {
+                            onDismissRequest()
+                            onSetUpAccount()
+                        },
+                    )
                     BRAND_SHOWCASE_VERSION -> BrandShowcase(onFinish, finishLabel)
                     else -> MediaShowcase(onFinish, finishLabel)
                 }

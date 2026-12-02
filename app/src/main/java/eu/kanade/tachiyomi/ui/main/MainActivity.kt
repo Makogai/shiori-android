@@ -446,9 +446,11 @@ class MainActivity : BaseActivity() {
             )
         }
         LaunchedEffect(Unit) { if (!show) seen.set(BuildConfig.VERSION_CODE) }
+        val navigator = LocalNavigator.current
         if (show) {
             WhatsNewSheet(
                 sinceVersion = since,
+                onSetUpAccount = { navigator?.push(mihon.feature.account.AccountSettingsScreen) },
                 onDismissRequest = {
                     seen.set(BuildConfig.VERSION_CODE)
                     show = false

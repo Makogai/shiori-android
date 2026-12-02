@@ -91,6 +91,7 @@ class AndroidLocalLibrary(
                     put("last_page", c.lastPage)
                     put("chapter_number", c.number)
                     put("name", c.name)
+                    c.readAt?.let { put("read_at", it.toEpochMilliseconds()) }
                 },
                 hint = c.readAt?.toEpochMilliseconds() ?: 0,
                 target = Target.Chapter(c.id),
@@ -147,7 +148,8 @@ class AndroidLocalLibrary(
                 val watched = eps.any { it.seen }
                 // The position of the copy watched last (sub or dub), else the furthest.
                 val lead = eps.maxWith(compareBy({ it.lastSeen ?: 0L }, { it.positionMs }))
-                if (!watched && lead.positionMs == 0L && unit !in cloud) continue
+                val seenAt = eps.maxOf { it.lastSeen ?: 0L }
+                if (!watched && lead.positionMs == 0L && seenAt == 0L && unit !in cloud) continue
                 rows += LocalRow(
                     table = SyncTable.PROGRESS,
                     key = Keys.progress(item, unit),
@@ -168,9 +170,11 @@ class AndroidLocalLibrary(
                             },
                         )
                         put("name", lead.name)
+                        seenAt.takeIf { it > 0 }?.let { put("seen_at", it) }
                     },
-                    hint = eps.maxOf { it.lastSeen ?: 0L },
-                    target = Target.Episodes(eps.map { it.id }),
+                    hint = seenAt,
+                    // The copy watched last first: an incoming watch time goes to its history.
+                    target = Target.Episodes(listOf(lead.id) + eps.map { it.id }.filter { it != lead.id }),
                 )
             }
         }
@@ -248,7 +252,10 @@ class AndroidLocalLibrary(
                 fill(id, change.title, change.cover)
                 change.categories?.let { names -> setCategories(id, names.map { categoryId(it) }) }
             }
-            is LocalChange.Chapter -> setChapter(change.id, change.read, change.lastPage?.toInt())
+            is LocalChange.Chapter -> {
+                setChapter(change.id, change.read, change.lastPage?.toInt())
+                change.readAt?.let { setReadAt(change.id, Instant.fromEpochMilliseconds(it)) }
+            }
             else -> Unit
         }
     }
@@ -282,8 +289,11 @@ class AndroidLocalLibrary(
                 }
                 change.categories?.let { names -> setCategories(id, names.map { categoryId(it) }) }
             }
-            is LocalChange.Episodes -> change.ids.forEach {
-                setEpisode(it, change.watched, change.positionMs, change.durationMs)
+            is LocalChange.Episodes -> {
+                change.ids.forEach { setEpisode(it, change.watched, change.positionMs, change.durationMs) }
+                val first = change.ids.firstOrNull()
+                val seenAt = change.seenAt
+                if (seenAt != null && first != null) setLastSeen(first, seenAt)
             }
             else -> Unit
         }

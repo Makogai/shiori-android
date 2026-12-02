@@ -84,6 +84,7 @@ object FriendsScreen : Screen() {
                 .onSuccess {
                     data = it
                     error = null
+                    account.publishSocial(it.friends, it.inbox)
                 }
                 .onFailure { error = it.message }
         }

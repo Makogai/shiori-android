@@ -113,6 +113,26 @@ class YorinAccount(
     private val _state = MutableStateFlow(State(session = loadSession()))
     val state: StateFlow<State> = _state.asStateFlow()
 
+    /** Friends and recommendations to this account, for the Settings badge and Library's "From friends". */
+    data class Social(
+        val friends: List<Friend> = emptyList(),
+        val inbox: List<Recommendation> = emptyList(),
+        /** Unix ms of the last refresh, 0 never. */
+        val loadedAt: Long = 0,
+    ) {
+        val unseen: List<Recommendation> get() = inbox.filter { !it.seen }
+        val incoming: List<Friend> get() = friends.filter { it.incoming && !it.accepted }
+
+        /** Unseen recommendations plus friend requests waiting for an answer. */
+        val pending: Int get() = unseen.size + incoming.size
+
+        fun name(userId: String): String? = friends.firstOrNull { it.userId == userId }?.displayName
+    }
+
+    private val _social = MutableStateFlow(Social())
+    val social: StateFlow<Social> = _social.asStateFlow()
+    private var socialJob: Job? = null
+
     private val sessionLock = Mutex()
     private var syncJob: Job? = null
 
@@ -136,6 +156,11 @@ class YorinAccount(
             if (stats != null) _state.update { it.copy(lastSync = stats.first, counts = stats.second) }
         }
         watchChanges()
+        scope.launch {
+            combine(preferences.enabled.changes(), state.map { it.userId }) { on, user -> on && user != null }
+                .distinctUntilChanged()
+                .collectLatest { on -> if (on) refreshSocial() else _social.value = Social() }
+        }
     }
 
     // Session
@@ -331,6 +356,7 @@ class YorinAccount(
     /** App start and every return to the foreground, at most once a minute. */
     fun onForeground() {
         if (System.currentTimeMillis() - _state.value.lastSync > FOREGROUND_GAP_MS) requestSync()
+        if (System.currentTimeMillis() - _social.value.loadedAt > SOCIAL_GAP_MS) refreshSocial()
     }
 
     suspend fun syncNow(): SyncReport {
@@ -397,6 +423,25 @@ class YorinAccount(
 
     suspend fun friends(): List<Friend> = authed { token, _ -> api.friends(token) }
 
+    /** What the Friends screen just loaded, so badges match it without another request. */
+    fun publishSocial(friends: List<Friend>, inbox: List<Recommendation>) {
+        _social.value = Social(friends, inbox, System.currentTimeMillis())
+    }
+
+    /** Reloads [social] in the background; a failure keeps what was there. */
+    fun refreshSocial() {
+        if (!active) {
+            _social.value = Social()
+            return
+        }
+        socialJob?.cancel()
+        socialJob = scope.launch {
+            runCatching { Social(friends(), inbox(), System.currentTimeMillis()) }
+                .onSuccess { _social.value = it }
+                .onFailure { logcat(LogPriority.WARN, it) { "Yorin account: friends refresh failed" } }
+        }
+    }
+
     suspend fun requestFriend(code: String): FriendRequest = authed { token, _ -> api.requestFriend(token, code) }
 
     suspend fun acceptFriend(user: String) = authed { token, _ -> api.acceptFriend(token, user) }
@@ -405,7 +450,17 @@ class YorinAccount(
 
     suspend fun inbox(): List<Recommendation> = authed { token, me -> api.inbox(token, me) }
 
-    suspend fun markSeen(id: String) = authed { token, _ -> api.markSeen(token, id) }
+    /** Marks a recommendation seen, here at once and then on the server. */
+    suspend fun markSeen(id: String) {
+        _social.update { s -> s.copy(inbox = s.inbox.map { if (it.id == id) it.copy(seen = true) else it }) }
+        authed { token, _ -> api.markSeen(token, id) }
+    }
+
+    /** Library's "From friends" dismissed: every unseen recommendation becomes seen. */
+    suspend fun markAllSeen() {
+        val ids = _social.value.unseen.map { it.id }
+        ids.forEach { runCatching { markSeen(it) } }
+    }
 
     suspend fun feed(): List<Activity> = authed { token, _ -> api.feed(token) }
 
@@ -441,6 +496,7 @@ class YorinAccount(
         private const val KEY_VERIFIER = "pkce_verifier"
         private const val CHANGE_DEBOUNCE_MS = 10_000L
         private const val FOREGROUND_GAP_MS = 60_000L
+        private const val SOCIAL_GAP_MS = 60_000L
 
         /** Feed posts per sync, so a big import doesn't flood friends' feeds. */
         private const val MAX_POSTS = 3

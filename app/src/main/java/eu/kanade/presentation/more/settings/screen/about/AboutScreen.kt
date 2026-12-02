@@ -213,7 +213,10 @@ object AboutScreen : Screen() {
         }
 
         if (showWhatsNew) {
-            WhatsNewSheet(onDismissRequest = { showWhatsNew = false })
+            WhatsNewSheet(
+                onSetUpAccount = { navigator.push(mihon.feature.account.AccountSettingsScreen) },
+                onDismissRequest = { showWhatsNew = false },
+            )
         }
     }
 

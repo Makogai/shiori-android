@@ -54,6 +54,9 @@ class FloatingTabItem(
     val badge: Int,
     val badgeDescription: String?,
     val onClick: () -> Unit,
+    /** A plain dot when there is no count, e.g. friends waiting on the Settings tab. */
+    val dot: Boolean = false,
+    val dotDescription: String? = null,
 )
 
 /**
@@ -132,6 +135,11 @@ private fun FloatingTab(item: FloatingTabItem, modifier: Modifier) {
                                 },
                             )
                         }
+                    } else if (item.dot) {
+                        Badge(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.semantics { item.dotDescription?.let { contentDescription = it } },
+                        )
                     }
                 },
             ) {

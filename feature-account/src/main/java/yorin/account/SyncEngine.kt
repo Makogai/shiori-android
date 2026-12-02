@@ -87,6 +87,8 @@ class SyncEngine(
                     if (baseline && !default) changed = true
                 }
                 old.fingerprint == ADOPT -> updates[id] = Stamp(fp, old.stamp)
+                // Stored before progress carried history times: the same row, not a change.
+                Rows.isLegacyOf(old.fingerprint, fp) -> updates[id] = Stamp(fp, old.stamp)
                 old.fingerprint != fp -> {
                     updates[id] = Stamp(fp, now)
                     changed = true
@@ -258,6 +260,18 @@ internal object Rows {
 
     private fun isChapter(key: String) = Keys.splitProgress(key).second.startsWith("ch:")
 
+    /** The history time of a progress row (`read_at` or `seen_at`, ms), 0 when it has none. */
+    fun historyTime(key: String, data: JsonObject): Long {
+        val field = if (isChapter(key)) "read_at" else "seen_at"
+        return if (data[field] == null) 0 else data.long(field)
+    }
+
+    private const val HISTORY = "|h="
+
+    /** Whether [old] is a progress fingerprint from before history times that matches [fp] apart from them. */
+    fun isLegacyOf(old: String, fp: String): Boolean =
+        HISTORY !in old && HISTORY in fp && old == fp.substringBefore(HISTORY)
+
     /** The fields this app applies, as text: equal fingerprints mean nothing changed. */
     fun fingerprint(table: SyncTable, key: String, data: JsonObject): String = when (table) {
         SyncTable.LIBRARY -> {
@@ -265,9 +279,9 @@ internal object Rows {
             "f=$favorite|c=${if (favorite) categoryNames(data).orEmpty().sorted().joinToString(",") else ""}"
         }
         SyncTable.PROGRESS -> if (isChapter(key)) {
-            "r=${data.bool("read") == true}|p=${data.long("last_page")}"
+            "r=${data.bool("read") == true}|p=${data.long("last_page")}$HISTORY${historyTime(key, data)}"
         } else {
-            "w=${data.bool("watched") == true}|p=${data.long("position_ms")}"
+            "w=${data.bool("watched") == true}|p=${data.long("position_ms")}$HISTORY${historyTime(key, data)}"
         }
         SyncTable.CATEGORIES -> "n=${data.string("name")}|o=${data.long("order")}"
     }
@@ -292,12 +306,16 @@ internal object Rows {
                 if (favorite != (c.bool("favorite") == true)) return true
                 favorite && categoryNames(c).let { it != null && it != categoryNames(local).orEmpty() }
             }
-            SyncTable.PROGRESS -> if (isChapter(key)) {
-                (local.bool("read") == true) != (c.bool("read") == true) ||
-                    local.long("last_page") != c.long("last_page")
-            } else {
-                (local.bool("watched") == true) != (c.bool("watched") == true) ||
-                    local.long("position_ms") != c.long("position_ms")
+            SyncTable.PROGRESS -> {
+                // A history time here that the cloud lacks or has otherwise counts: Recents follow it.
+                val history = historyTime(key, local).let { it > 0 && it != historyTime(key, c) }
+                history || if (isChapter(key)) {
+                    (local.bool("read") == true) != (c.bool("read") == true) ||
+                        local.long("last_page") != c.long("last_page")
+                } else {
+                    (local.bool("watched") == true) != (c.bool("watched") == true) ||
+                        local.long("position_ms") != c.long("position_ms")
+                }
             }
             SyncTable.CATEGORIES ->
                 cloud.deleted || local.string("name") != c.string("name") || local.long("order") != c.long("order")
@@ -390,12 +408,14 @@ internal object Rows {
                 target.id,
                 read = if (cloud.deleted) false else d.bool("read"),
                 lastPage = if (cloud.deleted) 0 else d["last_page"]?.let { d.long("last_page") },
+                readAt = historyTime(l.key, d).takeIf { it > 0 },
             )
             is Target.Episodes -> LocalChange.Episodes(
                 target.ids,
                 watched = if (cloud.deleted) false else d.bool("watched"),
                 positionMs = if (cloud.deleted) 0 else d["position_ms"]?.let { d.long("position_ms") },
                 durationMs = d.long("duration_ms"),
+                seenAt = historyTime(l.key, d).takeIf { it > 0 },
             )
             is Target.MangaCategory -> categoryChange(Owner.MANGA, target.id, cloud)
             is Target.MediaCategory -> categoryChange(Owner.MEDIA, target.id, cloud)

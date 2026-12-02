@@ -4,7 +4,8 @@ accountTitles:
 SELECT id, kind, source_id, url, title, thumbnail_url, favorite, date_added
 FROM media
 WHERE favorite = 1
-OR id IN (SELECT media_id FROM media_episode WHERE seen = 1 OR position_ms > 0);
+OR id IN (SELECT media_id FROM media_episode WHERE seen = 1 OR position_ms > 0)
+OR id IN (SELECT ep.media_id FROM media_history hi JOIN media_episode ep ON ep.id = hi.episode_id);
 
 accountTitle:
 SELECT id, kind, source_id, url, title, thumbnail_url, favorite, date_added
@@ -92,6 +93,17 @@ SELECT count(*) FROM media;
 
 accountSignalEpisode:
 SELECT count(*) FROM media_episode;
+
+accountSignalHistory:
+SELECT count(*) FROM media_history;
+
+-- A watch time from another device: never moves a later time here backwards.
+accountSetLastSeen:
+INSERT INTO media_history(episode_id, last_seen, watch_duration_ms)
+VALUES (:episodeId, :lastSeen, 0)
+ON CONFLICT(episode_id) DO UPDATE SET
+    last_seen = excluded.last_seen
+WHERE media_history.last_seen < excluded.last_seen;
 
 accountSignalCategory:
 SELECT count(*) FROM media_category;

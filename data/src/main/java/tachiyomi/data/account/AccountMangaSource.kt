@@ -76,6 +76,7 @@ class AccountMangaSource(private val database: Database) {
     fun changes(): Flow<Unit> = merge(
         q.accountSignalManga().asFlow(),
         q.accountSignalChapter().asFlow(),
+        q.accountSignalHistory().asFlow(),
         q.accountSignalCategory().asFlow(),
         q.accountSignalMangaCategory().asFlow(),
     ).map { }
@@ -137,6 +138,9 @@ class AccountMangaSource(private val database: Database) {
         if (read != null) q.accountSetRead(read, id)
         if (lastPage != null) q.accountSetLastPage(lastPage, id)
     }
+
+    /** Records [readAt] as the chapter's last read time unless this device read it later. */
+    suspend fun setReadAt(id: Long, readAt: Instant) = q.accountSetReadAt(readAt, id)
 
     private fun AccountTitles.toTitle() = Title(id, source_id, remote_url, remote_title, remote_cover, user_favorite_at)
 

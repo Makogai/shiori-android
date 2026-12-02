@@ -8,7 +8,7 @@ sealed interface Target {
     data class Media(val id: Long) : Target
     data class Chapter(val id: Long) : Target
 
-    /** Every copy of one episode (sub and dub, other URLs): they share a unit key. */
+    /** Every copy of one episode (sub and dub, other URLs): they share a unit key. The one watched last first. */
     data class Episodes(val ids: List<Long>) : Target
     data class MangaCategory(val id: Long) : Target
     data class MediaCategory(val id: Long) : Target
@@ -46,10 +46,17 @@ sealed interface LocalChange {
         val externalIds: Map<String, String>,
     ) : LocalChange
 
-    data class Chapter(val id: Long, val read: Boolean?, val lastPage: Long?) : LocalChange
+    /** [readAt]: another device's last read time (ms) for the history; never moves a later local time back. */
+    data class Chapter(val id: Long, val read: Boolean?, val lastPage: Long?, val readAt: Long? = null) : LocalChange
 
-    data class Episodes(val ids: List<Long>, val watched: Boolean?, val positionMs: Long?, val durationMs: Long) :
-        LocalChange
+    /** [seenAt] goes to the history of the first id, the copy watched last here. */
+    data class Episodes(
+        val ids: List<Long>,
+        val watched: Boolean?,
+        val positionMs: Long?,
+        val durationMs: Long,
+        val seenAt: Long? = null,
+    ) : LocalChange
 
     data class CreateCategory(val owner: Keys.Owner, val name: String, val order: Long?) : LocalChange
 
