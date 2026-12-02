@@ -117,11 +117,13 @@ import mihon.core.metro.metroGraph
 import mihon.core.migration.Migrator
 import mihon.data.cache.ChapterCache
 import mihon.domain.database.repository.DatabaseRepository
+import mihon.feature.account.AccountLinks
 import mihon.feature.friends.cards.CardsHubScreen
 import mihon.feature.friends.ui.ArenaAlerts
 import mihon.feature.friends.ui.ArenaScreen
 import mihon.feature.habits.HabitsShortcuts
 import mihon.feature.habits.TodayScreen
+import mihon.feature.media.ui.detail.MediaDetailScreen
 import mihon.feature.sourcehealth.SourceHealthMonitor
 import mihon.feature.sourcehealth.SourceHealthScreen
 import mihon.feature.support.SupportUsScreen
@@ -710,6 +712,21 @@ class MainActivity : BaseActivity() {
                 }
                 null
             }
+            INTENT_OPEN_MEDIA -> {
+                val url = intent.getStringExtra(INTENT_MEDIA_URL)
+                val sourceId = intent.getLongExtra(INTENT_MEDIA_SOURCE, -1)
+                if (url != null && sourceId != -1L) {
+                    navigator.push(
+                        MediaDetailScreen(
+                            sourceId,
+                            url,
+                            intent.getStringExtra(INTENT_MEDIA_TITLE),
+                            intent.getStringExtra(INTENT_MEDIA_COVER),
+                        ),
+                    )
+                }
+                null
+            }
             INTENT_SEARCH -> {
                 val query = intent.getStringExtra(INTENT_SEARCH_QUERY)
                 if (!query.isNullOrEmpty()) {
@@ -724,6 +741,10 @@ class MainActivity : BaseActivity() {
                 if (intent.data.toString().endsWith(".tachibk")) {
                     navigator.popUntilRoot()
                     navigator.push(RestoreBackupScreen(intent.data.toString()))
+                }
+                // Yorin account: a device asking to be signed in (AccountLinkActivity passes it on)
+                else if (intent.data?.scheme == "yorin") {
+                    AccountLinks.handle(this, intent.data!!, navigator)
                 }
                 // Deep link to add extension store
                 else if (intent.isAddExtensionStoreIntent()) {
@@ -754,6 +775,13 @@ class MainActivity : BaseActivity() {
         const val INTENT_SEARCH = "eu.kanade.tachiyomi.SEARCH"
         const val INTENT_SEARCH_QUERY = "query"
         const val INTENT_SEARCH_FILTER = "filter"
+
+        /** Opens a media title's page (the TV player's "Title page"). */
+        const val INTENT_OPEN_MEDIA = "app.yorin.OPEN_MEDIA"
+        const val INTENT_MEDIA_SOURCE = "sourceId"
+        const val INTENT_MEDIA_URL = "url"
+        const val INTENT_MEDIA_TITLE = "title"
+        const val INTENT_MEDIA_COVER = "cover"
     }
 }
 

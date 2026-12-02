@@ -30,10 +30,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -43,6 +45,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,7 +60,9 @@ import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.FastForward
 import mihon.icons.materialsymbols.rounded.FormatListNumbered
 import mihon.icons.materialsymbols.rounded.Hub
+import mihon.icons.materialsymbols.rounded.Info
 import mihon.icons.materialsymbols.rounded.Replay
+import mihon.icons.materialsymbols.rounded.Speed
 import mihon.icons.materialsymbols.rounded.Subtitles
 import mihon.icons.materialsymbols.rounded.Tune
 import mihon.icons.materialsymbols.roundedfilled.Pause
@@ -80,10 +85,38 @@ fun TvPlayerControls(
     onSeekTo: (Long) -> Unit,
     onNext: () -> Unit,
     onSheet: (PlayerSheet) -> Unit,
+    sheetOpen: Boolean,
+    onOpenTitle: (() -> Unit)?,
+    onHide: () -> Unit,
     onInteract: () -> Unit,
     onScrubbing: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Back from a sheet returns focus to the button that opened it.
+    var lastSheet by remember { mutableStateOf<PlayerSheet?>(null) }
+    val sheetFocus = remember { FocusRequester() }
+    val openSheet: (PlayerSheet) -> Unit = {
+        lastSheet = it
+        onSheet(it)
+    }
+    LaunchedEffect(sheetOpen) {
+        if (sheetOpen || lastSheet == null) return@LaunchedEffect
+        repeat(3) {
+            withFrameNanos {}
+            runCatching { sheetFocus.requestFocus() }
+        }
+    }
+    val titleFocus = remember { FocusRequester() }
+    // Up past the top control puts the controls away, back to just the video.
+    val hideOnUp = Modifier.onPreviewKeyEvent { event ->
+        if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
+            onHide()
+            true
+        } else {
+            false
+        }
+    }
+    fun Modifier.sheetButton(sheet: PlayerSheet) = if (lastSheet == sheet) focusRequester(sheetFocus) else this
     Box(
         modifier
             .fillMaxSize()
@@ -96,6 +129,20 @@ fun TvPlayerControls(
                 ),
             ),
     ) {
+        if (onOpenTitle != null) {
+            TvPlayerButton(
+                MaterialSymbols.Rounded.Info,
+                stringResource(MR.strings.tvui_title_page),
+                null,
+                Modifier
+                    .align(Alignment.TopStart)
+                    .padding(horizontal = 40.dp, vertical = 28.dp)
+                    .focusRequester(titleFocus)
+                    .focusProperties { down = playFocus }
+                    .then(hideOnUp),
+                onClick = onOpenTitle,
+            )
+        }
         Column(
             Modifier
                 .align(Alignment.BottomStart)
@@ -126,7 +173,14 @@ fun TvPlayerControls(
                 onSeekTo = onSeekTo,
                 onInteract = onInteract,
                 onScrubbing = onScrubbing,
-                modifier = Modifier.padding(top = 12.dp),
+                modifier = Modifier
+                    .padding(top = 12.dp)
+                    // Down always lands on Play/Pause, not on whichever button sits under the bar's middle.
+                    .focusProperties {
+                        down = playFocus
+                        if (onOpenTitle != null) up = titleFocus
+                    }
+                    .then(if (onOpenTitle == null) hideOnUp else Modifier),
             )
             Row(
                 Modifier.padding(top = 12.dp),
@@ -161,22 +215,38 @@ fun TvPlayerControls(
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                TvPlayerButton(MaterialSymbols.Rounded.Subtitles, stringResource(MR.strings.player_audio_subs), null) {
-                    onSheet(PlayerSheet.AUDIO_SUBS)
-                }
-                TvPlayerButton(MaterialSymbols.Rounded.Hub, stringResource(MR.strings.player_sources), null) {
-                    onSheet(PlayerSheet.SOURCES)
-                }
+                TvPlayerButton(
+                    MaterialSymbols.Rounded.Speed,
+                    if (state.rate == 1f) stringResource(MR.strings.player_speed) else "${formatRate(state.rate)}×",
+                    null,
+                    Modifier.sheetButton(PlayerSheet.SPEED),
+                ) { openSheet(PlayerSheet.SPEED) }
+                TvPlayerButton(
+                    MaterialSymbols.Rounded.Subtitles,
+                    stringResource(MR.strings.player_audio_subs),
+                    null,
+                    Modifier.sheetButton(PlayerSheet.AUDIO_SUBS),
+                ) { openSheet(PlayerSheet.AUDIO_SUBS) }
+                TvPlayerButton(
+                    MaterialSymbols.Rounded.Hub,
+                    stringResource(MR.strings.player_sources),
+                    null,
+                    Modifier.sheetButton(PlayerSheet.SOURCES),
+                ) { openSheet(PlayerSheet.SOURCES) }
                 if (!state.single && state.episodes.size > 1) {
                     TvPlayerButton(
                         MaterialSymbols.Rounded.FormatListNumbered,
                         stringResource(MR.strings.player_episodes),
                         null,
-                    ) { onSheet(PlayerSheet.EPISODES) }
+                        Modifier.sheetButton(PlayerSheet.EPISODES),
+                    ) { openSheet(PlayerSheet.EPISODES) }
                 }
-                TvPlayerButton(MaterialSymbols.Rounded.Tune, null, stringResource(MR.strings.player_more)) {
-                    onSheet(PlayerSheet.MORE)
-                }
+                TvPlayerButton(
+                    MaterialSymbols.Rounded.Tune,
+                    null,
+                    stringResource(MR.strings.player_more),
+                    Modifier.sheetButton(PlayerSheet.MORE),
+                ) { openSheet(PlayerSheet.MORE) }
             }
         }
     }

@@ -79,8 +79,9 @@ data object BrowseTab : Tab {
         }
     }
 
+    /** Also the TV's manga Browse (sources, extensions, migrate). */
     @Composable
-    private fun TraditionalMangaContent() {
+    internal fun TraditionalMangaContent() {
         var picking by rememberSaveable { mutableStateOf(false) }
         var customizing by rememberSaveable { mutableStateOf(false) }
         val options = browseOptions(onStyle = { picking = true }, onCustomize = { customizing = true })

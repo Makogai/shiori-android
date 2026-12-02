@@ -199,6 +199,9 @@ private fun Done(summary: TransferSummary, onInstall: () -> Unit, onRestart: () 
         if (summary.mediaSources > 0) {
             Text(stringResource(MR.strings.transfer_done_media_sources, summary.mediaSources))
         }
+        if (summary.mangaSources > 0) {
+            Text(stringResource(MR.strings.transfer_done_manga_sources, summary.mangaSources))
+        }
         if (summary.extensionRepos > 0) Text(stringResource(MR.strings.transfer_done_repos, summary.extensionRepos))
         if (summary.extensionsInstalled > 0) {
             Text(stringResource(MR.strings.transfer_done_extensions, summary.extensionsInstalled))
@@ -225,7 +228,7 @@ private fun Done(summary: TransferSummary, onInstall: () -> Unit, onRestart: () 
     }
 }
 
-private fun qrBitmap(text: String): ImageBitmap {
+internal fun qrBitmap(text: String): ImageBitmap {
     val matrix = QRCodeWriter().encode(
         text,
         BarcodeFormat.QR_CODE,

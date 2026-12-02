@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -20,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -38,6 +41,7 @@ import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
+import mihon.feature.account.rememberTvFriendsRow
 import mihon.feature.media.discover.CatalogMedia
 import mihon.feature.media.discover.DiscoverRow
 import mihon.feature.media.discover.DiscoverViewModel
@@ -59,6 +63,8 @@ import mihon.feature.media.ui.library.MediaLibraryGrouping
 import mihon.feature.media.ui.library.MediaLibraryViewModel
 import mihon.feature.media.ui.library.episodeLabel
 import mihon.feature.media.ui.library.remainingText
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.Explore
 import shiori.domain.media.model.Media
 import shiori.domain.media.model.MediaKind
 import shiori.domain.media.model.MediaSources
@@ -277,6 +283,7 @@ fun TvHomePage() {
     val anime = if (animeOn) metroViewModel<DiscoverViewModel>().state.collectAsStateWithLifecycle().value else null
     val recs = if (moviesOn) recommendations() else emptyList()
     val anilist = anilistTitles()
+    val fromFriends = rememberTvFriendsRow()
     val continueLabel = stringResource(MR.strings.media_continue_watching)
     val featuredLabel = stringResource(MR.strings.discover_row_featured)
     val trendingLabel = stringResource(MR.strings.discover_row_trending)
@@ -292,6 +299,7 @@ fun TvHomePage() {
         )
     val rows = listOfNotNull(
         TvRowData("continue", continueLabel, continuing.map(items::continuing), wide = true),
+        fromFriends,
         if (animeOn) {
             TvRowData(
                 "anime",
@@ -405,6 +413,15 @@ fun TvMoviesPage() {
 @Composable
 fun TvMangaPage() {
     val context = LocalContext.current
+    val navigator = LocalNavigator.currentOrThrow
+    val browse: @Composable (Modifier) -> Unit = { modifier ->
+        TvButton(
+            stringResource(MR.strings.tvui_browse_sources),
+            MaterialSymbols.Rounded.Explore,
+            onClick = { navigator.push(TvMangaBrowseScreen()) },
+            modifier = modifier,
+        )
+    }
     val items = rememberTvItems()
     var manga by remember { mutableStateOf<List<Manga>?>(null) }
     LaunchedEffect(Unit) {
@@ -413,14 +430,17 @@ fun TvMangaPage() {
     val list = manga
     val requester = remember { FocusRequester() }
     LaunchedEffect(list?.isNotEmpty()) {
-        if (list.isNullOrEmpty()) return@LaunchedEffect
+        if (list == null) return@LaunchedEffect
         withFrameNanos {}
         runCatching { requester.requestFocus() }
     }
     Box(Modifier.fillMaxSize()) {
         when {
             list == null -> Unit
-            list.isEmpty() -> TvEmpty(stringResource(MR.strings.tvui_nothing_yet))
+            list.isEmpty() -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                TvEmpty(stringResource(MR.strings.tvui_nothing_yet))
+                browse(Modifier.padding(top = 24.dp).focusRequester(requester))
+            }
             else -> LazyVerticalGrid(
                 columns = GridCells.FixedSize(TvDimens.PosterWidth),
                 modifier = Modifier.fillMaxSize().focusRequester(requester).focusGroup(),
@@ -434,11 +454,17 @@ fun TvMangaPage() {
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        stringResource(MR.strings.tvui_your_manga),
-                        style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.padding(bottom = 4.dp),
-                    )
+                    Row(
+                        Modifier.padding(bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(24.dp),
+                    ) {
+                        Text(
+                            stringResource(MR.strings.tvui_your_manga),
+                            style = MaterialTheme.typography.headlineSmall,
+                        )
+                        browse(Modifier)
+                    }
                 }
                 items(list, key = { it.id }) { item ->
                     TvCard(items.manga(item), width = TvDimens.PosterWidth, wide = false, onFocus = {})

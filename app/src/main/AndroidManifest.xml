@@ -205,6 +205,25 @@
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- Yorin account: the sign-in redirect and "Sign in with your phone" links -->
+        <activity
+            android:name="mihon.feature.account.AccountLinkActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="yorin" />
+                <data android:host="auth-callback" />
+                <data android:host="login" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".ui.setting.track.TrackLoginActivity"
             android:exported="true"

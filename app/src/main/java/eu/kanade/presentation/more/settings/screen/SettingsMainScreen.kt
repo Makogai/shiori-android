@@ -36,6 +36,7 @@ import eu.kanade.presentation.util.LocalBackPress
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.R
 import mihon.app.di.appGraph
+import mihon.feature.account.AccountSettingsScreen
 import mihon.feature.transfer.ReceiveFromPhoneScreen
 import mihon.feature.transfer.SendToTvScreen
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -46,6 +47,7 @@ import mihon.icons.materialsymbols.rounded.Download
 import mihon.icons.materialsymbols.rounded.Explore
 import mihon.icons.materialsymbols.rounded.Info
 import mihon.icons.materialsymbols.rounded.Palette
+import mihon.icons.materialsymbols.rounded.Person
 import mihon.icons.materialsymbols.rounded.Search
 import mihon.icons.materialsymbols.rounded.Security
 import mihon.icons.materialsymbols.rounded.SmartDisplay
@@ -249,6 +251,12 @@ object SettingsMainScreen : Screen() {
             subtitleRes = MR.strings.pref_advanced_summary,
             icon = MaterialSymbols.Rounded.Code,
             screen = SettingsAdvancedScreen,
+        ),
+        Item(
+            titleRes = MR.strings.account_title,
+            subtitleRes = MR.strings.account_summary,
+            icon = MaterialSymbols.Rounded.Person,
+            screen = AccountSettingsScreen,
         ),
         Item(
             titleRes = MR.strings.transfer_send_title,

@@ -66,6 +66,7 @@ import mihon.core.metro.AppCoroutineScope
 import mihon.core.metro.GraphProvider
 import mihon.core.migration.Migration
 import mihon.core.migration.Migrator
+import mihon.feature.account.YorinAccount
 import mihon.feature.cleanup.ReadChapterCleanupWorker
 import mihon.feature.friends.data.FriendsRepository
 import mihon.feature.friends.ui.ArenaAlerts
@@ -124,6 +125,8 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
     @Inject private lateinit var friendsRepository: Lazy<FriendsRepository>
 
     @Inject private lateinit var arenaAlerts: Lazy<ArenaAlerts>
+
+    @Inject private lateinit var yorinAccount: Lazy<YorinAccount>
 
     @Inject @AppCoroutineScope
     private lateinit var scope: CoroutineScope
@@ -309,6 +312,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         friends.requestSync(onLoaded = { arenaAlerts.value.check(it) })
         if (friends.account.value.configured && friends.myId != null) ArenaAlertsWorker.setupTask(this)
         SourceHealthWorker.runIfDue(this)
+        scope.launch(Dispatchers.IO) { yorinAccount.value.onForeground() }
     }
 
     override fun onStop(owner: LifecycleOwner) {

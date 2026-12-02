@@ -43,6 +43,7 @@ fun MangaToolbar(
     onClickRefresh: () -> Unit,
     onClickMigrate: (() -> Unit)?,
     onClickSuggest: (() -> Unit)?,
+    onClickRecommend: (() -> Unit)?,
     onClickEditNotes: () -> Unit,
 
     // For action mode
@@ -157,6 +158,15 @@ fun MangaToolbar(
                                 title = stringResource(MR.strings.friends_suggest_to_friend),
                                 icon = MaterialSymbols.Rounded.Group,
                                 onClick = onClickSuggest,
+                            ),
+                        )
+                    }
+                    if (onClickRecommend != null) {
+                        add(
+                            AppBar.OverflowAction(
+                                title = stringResource(MR.strings.account_recommend),
+                                icon = MaterialSymbols.Rounded.Group,
+                                onClick = onClickRecommend,
                             ),
                         )
                     }

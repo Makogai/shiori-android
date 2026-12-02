@@ -37,9 +37,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import mihon.feature.account.AccountSettingsScreen
 import mihon.feature.friends.ui.ArenaScreen
 import mihon.feature.media.download.ui.MediaDownloadsScreen
 import mihon.feature.support.SupportUsScreen
+import mihon.feature.transfer.SendToTvScreen
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.roundedfilled.Settings
 import tachiyomi.i18n.MR
@@ -75,6 +77,8 @@ data object MoreTab : Tab {
             onClickLeague = { navigator.push(ArenaScreen()) }.takeIf { friendsConfigured },
             onClickSettings = { navigator.push(SettingsScreen(it)) },
             onClickSupport = { navigator.push(SupportUsScreen()) },
+            onClickAccount = { navigator.push(AccountSettingsScreen) },
+            onClickSendToTv = { navigator.push(SendToTvScreen) },
         )
     }
 }

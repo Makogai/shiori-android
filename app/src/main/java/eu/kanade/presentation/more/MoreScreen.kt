@@ -32,6 +32,7 @@ import mihon.icons.materialsymbols.rounded.Eyeglasses2
 import mihon.icons.materialsymbols.rounded.Info
 import mihon.icons.materialsymbols.rounded.Lock
 import mihon.icons.materialsymbols.rounded.Palette
+import mihon.icons.materialsymbols.rounded.Person
 import mihon.icons.materialsymbols.rounded.QueryStats
 import mihon.icons.materialsymbols.rounded.SmartDisplay
 import mihon.icons.materialsymbols.rounded.Storage
@@ -70,6 +71,8 @@ fun MoreScreen(
     onClickLeague: (() -> Unit)?,
     onClickSettings: (SettingsScreen.Destination) -> Unit,
     onClickSupport: () -> Unit,
+    onClickAccount: () -> Unit,
+    onClickSendToTv: () -> Unit,
 ) {
     val uriHandler = LocalUriHandler.current
     val mediaEnabled by androidx.compose.ui.platform.LocalContext.current.appGraph.mediaPreferences.enabled
@@ -95,7 +98,19 @@ fun MoreScreen(
                 )
             }
             item {
+                // Like the iOS app's account row at the top of Settings.
                 GroupedSection(modifier = Modifier.padding(top = 16.dp)) {
+                    GroupedRow(
+                        title = stringResource(MR.strings.account_title),
+                        subtitle = stringResource(MR.strings.account_summary),
+                        icon = MaterialSymbols.Rounded.Person,
+                        iconColor = IosColors.Blue,
+                        onClick = onClickAccount,
+                    )
+                }
+            }
+            item {
+                GroupedSection(modifier = Modifier.padding(top = SectionGap)) {
                     GroupedSwitchRow(
                         title = stringResource(MR.strings.pref_incognito_mode),
                         subtitle = stringResource(MR.strings.pref_incognito_mode_summary),
@@ -236,6 +251,13 @@ fun MoreScreen(
                         icon = MaterialSymbols.Rounded.Storage,
                         iconColor = IosColors.Purple,
                         onClick = { onClickSettings(SettingsScreen.Destination.DataAndStorage) },
+                    )
+                    GroupedDivider()
+                    GroupedRow(
+                        title = stringResource(MR.strings.transfer_send_title),
+                        icon = MaterialSymbols.Rounded.SmartDisplay,
+                        iconColor = IosColors.Indigo,
+                        onClick = onClickSendToTv,
                     )
                 }
             }

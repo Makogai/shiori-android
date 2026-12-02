@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.ui.player.PlaybackSession
 import eu.kanade.tachiyomi.ui.player.PlayerEpisode
 import eu.kanade.tachiyomi.ui.player.PlayerMediaKind
 import eu.kanade.tachiyomi.ui.player.PlayerNotice
+import eu.kanade.tachiyomi.ui.player.PlayerTitlePage
 import eu.kanade.tachiyomi.ui.player.SourceSwitch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -155,6 +156,7 @@ object MediaPlayback {
             onSubtitleChosen = memory.onSubtitle,
             onAudioChosen = memory.onAudio,
             malId = malId,
+            titlePage = PlayerTitlePage(media.sourceId, media.url, media.title, media.thumbnailUrl),
             imdbId = imdbId,
             rememberedSubtitle = memory.subtitle?.takeIf { it.isNotBlank() },
             rememberedAudio = memory.audio?.takeIf { it.isNotBlank() },

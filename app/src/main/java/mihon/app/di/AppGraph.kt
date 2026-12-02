@@ -46,6 +46,7 @@ import mihon.core.metro.IsDebugBuild
 import mihon.data.cache.ChapterCache
 import mihon.domain.extension.interactor.GetExtensionStoreCountAsFlow
 import mihon.domain.extension.repository.ExtensionStoreRepository
+import mihon.feature.account.YorinAccount
 import mihon.feature.browse.modern.BrowseStylePreferences
 import mihon.feature.browse.modern.ModernScheduleStore
 import mihon.feature.cleanup.ReadChapterCleanup
@@ -129,6 +130,7 @@ interface AppGraph : ViewModelGraph {
     val securityPreferences: SecurityPreferences
     val downloadPreferences: DownloadPreferences
     val friendsPreferences: FriendsPreferences
+    val yorinAccount: YorinAccount
     val habitsPreferences: HabitsPreferences
     val readingHabits: ReadingHabits
     val trackLibraryPreferences: TrackLibraryPreferences

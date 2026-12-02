@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +36,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,6 +77,9 @@ import eu.kanade.tachiyomi.ui.webview.WebViewScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
+import mihon.feature.account.AndroidLocalLibrary
+import mihon.feature.account.RecommendDialog
+import mihon.feature.account.rememberCanRecommend
 import mihon.feature.media.anilist.AniListAnimeProvider
 import mihon.feature.media.anilist.AniListMatchSheet
 import mihon.feature.media.core.MediaStream
@@ -147,6 +152,8 @@ class MediaDetailScreen(
         var pendingChallenge by rememberSaveable { mutableStateOf<String?>(null) }
         var trackingSheet by remember { mutableStateOf(false) }
         var matchAniList by remember { mutableStateOf(false) }
+        val canRecommend = rememberCanRecommend()
+        var recommending by remember { mutableStateOf(false) }
         var switchingTo by remember { mutableStateOf<String?>(null) }
         var categorySheet by remember { mutableStateOf(false) }
         var displaySheet by remember { mutableStateOf(false) }
@@ -189,6 +196,7 @@ class MediaDetailScreen(
                 snackbar.showSnackbar(context.stringResource(MR.strings.media_track_bind_failed, name, error))
             }
         }
+        val tv = LocalIsTv.current
         val notice by viewModel.trackingNotices.collectAsStateWithLifecycle()
         val mediaId = state.media?.id
         LaunchedEffect(notice?.id, mediaId) {
@@ -197,7 +205,12 @@ class MediaDetailScreen(
                 message = TrackingTexts.text(context, current),
                 actionLabel = TrackingTexts.action(context, current, canLogIn = true),
                 withDismissAction = current.persistent,
-                duration = if (current.persistent) SnackbarDuration.Indefinite else SnackbarDuration.Short,
+                // A remote can't reach a snackbar's buttons: on TV, persistent notices time out instead.
+                duration = when {
+                    !current.persistent -> SnackbarDuration.Short
+                    tv -> SnackbarDuration.Long
+                    else -> SnackbarDuration.Indefinite
+                },
             )
             when {
                 result == SnackbarResult.ActionPerformed && current.kind == TrackingNotice.Kind.AUTH -> {
@@ -209,8 +222,25 @@ class MediaDetailScreen(
             }
         }
         val catchUp = state.catchUp
+        // On TV the question is a dialog: the remote can focus its buttons, Back answers "Not now".
+        if (tv && catchUp != null) {
+            AlertDialog(
+                onDismissRequest = { viewModel.answerCatchUp(false) },
+                text = { Text(TrackingTexts.catchUp(context, catchUp)) },
+                confirmButton = {
+                    TextButton(onClick = { viewModel.answerCatchUp(true) }) {
+                        Text(stringResource(MR.strings.media_track_catch_up_action))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { viewModel.answerCatchUp(false) }) {
+                        Text(stringResource(MR.strings.action_not_now))
+                    }
+                },
+            )
+        }
         LaunchedEffect(catchUp) {
-            if (catchUp == null) return@LaunchedEffect
+            if (catchUp == null || tv) return@LaunchedEffect
             val result = snackbar.showSnackbar(
                 message = TrackingTexts.catchUp(context, catchUp),
                 actionLabel = context.stringResource(MR.strings.media_track_catch_up_action),
@@ -401,6 +431,7 @@ class MediaDetailScreen(
                             onMatchAniList = { matchAniList = true }.takeIf {
                                 sourceId != MediaSources.STREMIO_ID && sourceId != MediaSources.ANILIST_ID
                             },
+                            onRecommend = { recommending = true }.takeIf { canRecommend },
                         ),
                         resolving = resolving,
                         episodeActions = EpisodesTabActions(
@@ -507,6 +538,21 @@ class MediaDetailScreen(
                         matchAniList = false
                         viewModel.linkAniList(it.id.toLong(), it.idMal)
                     },
+                )
+            }
+            if (recommending) {
+                RecommendDialog(
+                    kind = AndroidLocalLibrary.kindName(state.kind.value),
+                    item = {
+                        context.appGraph.yorinAccount.mediaItem(
+                            state.media?.id,
+                            sourceId,
+                            url,
+                            state.detail?.item?.title?.ifBlank { null } ?: state.media?.title ?: title.orEmpty(),
+                            state.detail?.item?.cover ?: state.media?.thumbnailUrl ?: cover,
+                        )
+                    },
+                    onDismiss = { recommending = false },
                 )
             }
         }

@@ -198,6 +198,8 @@ class ShowPageActions(
     val onPicker: (EpisodeRow) -> Unit,
     /** "Match with AniList", for a source's anime without a known AniList entry. */
     val onMatchAniList: (() -> Unit)? = null,
+    /** "Recommend to a friend", while signed in to a Yorin account. */
+    val onRecommend: (() -> Unit)? = null,
 )
 
 /**
@@ -452,6 +454,9 @@ private fun showMenu(
             add(AppBar.OverflowAction(stringResource(MR.strings.media_match_anilist), onClick = match))
         }
         add(AppBar.OverflowAction(stringResource(MR.strings.action_share), onClick = actions.onShare))
+        actions.onRecommend?.let {
+            add(AppBar.OverflowAction(stringResource(MR.strings.account_recommend), onClick = it))
+        }
         add(AppBar.OverflowAction(stringResource(MR.strings.action_open_in_browser), onClick = actions.onOpenBrowser))
     }
 }

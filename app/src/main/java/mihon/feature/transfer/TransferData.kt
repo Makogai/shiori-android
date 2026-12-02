@@ -23,12 +23,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import mihon.core.metro.metroGraph
 import mihon.domain.extension.repository.ExtensionStoreRepository
+import mihon.feature.jssources.JsExtensionManager
 import mihon.feature.media.runtime.AndroidKeystoreSecretCipher
 import mihon.feature.media.runtime.MediaSourceManager
 import mihon.feature.media.stremio.AddonPreview
@@ -60,6 +62,7 @@ interface TransferGraph {
     val transferExtensionStores: ExtensionStoreRepository
     val transferMediaSources: MediaSourceManager
     val transferStremioPreferences: StremioPreferences
+    val transferJsExtensions: JsExtensionManager
 }
 
 internal val Context.transferGraph: TransferGraph get() = metroGraph()
@@ -131,6 +134,13 @@ class TransferSender(private val context: Context) {
             } else {
                 emptyList()
             },
+            // Our JavaScript manga sources (the iOS kind): the TV installs the same ones from the repo.
+            mangaSources = if (choices.extensions) {
+                jsInstalled(graph.transferJsExtensions).values.flatMap { it.sources }
+                    .map { TransferMangaSource(it.id, it.name) }
+            } else {
+                emptyList()
+            },
             mediaSourceRepos = if (choices.mediaSources) {
                 media.repositories.value.map { TransferMediaRepo(it.url, it.name, it.kind, it.signingKey) }
             } else {
@@ -185,6 +195,8 @@ data class TransferSummary(
     val trackers: List<String>,
     val addons: Int,
     val mediaSources: Int,
+    /** Manga sources set up from our JavaScript extensions. */
+    val mangaSources: Int = 0,
     val extensionRepos: Int,
     /** Extensions found in the repos and not installed yet: installed one by one with the system's confirmation. */
     val extensionsToInstall: List<String>,
@@ -288,9 +300,11 @@ object TransferReceiver {
             if (stores.insert(url).isSuccess) extensionRepos++ else skipped += url
         }
 
+        val (mangaSources, apkSources) = installJsSources(graph, payload.mangaSources, skipped)
+
         val extensions = graph.transferExtensionManager
         pending = emptyList()
-        if (payload.extensions.isNotEmpty() || payload.mangaSources.isNotEmpty()) {
+        if (payload.extensions.isNotEmpty() || apkSources.isNotEmpty()) {
             extensions.findAvailableExtensions()
             val available = withTimeoutOrNull(AVAILABLE_TIMEOUT_MS) {
                 extensions.availableExtensionsFlow.first { it.isNotEmpty() }
@@ -298,7 +312,7 @@ object TransferReceiver {
             val loaded = extensions.getLoadedExtensions()
             val plan = ExtensionPlan.resolve(
                 wanted = payload.extensions,
-                wantedSources = payload.mangaSources,
+                wantedSources = apkSources,
                 available = available.map {
                     ExtensionPlan.Candidate(it.pkgName, it.name, it.sources.map { s -> s.id }.toSet())
                 },
@@ -314,6 +328,7 @@ object TransferReceiver {
             trackers = trackers.first,
             addons = addons,
             mediaSources = mediaSources,
+            mangaSources = mangaSources,
             extensionRepos = extensionRepos,
             extensionsToInstall = pending.map { it.name },
             needsLogin = trackers.second,
@@ -416,9 +431,48 @@ object TransferReceiver {
         return count
     }
 
+    /**
+     * Installs the JavaScript extensions carrying [wanted] sources (no confirmation needed, unlike APKs). Returns how
+     * many sources are set up and the ones no JavaScript extension has, left for the APK extensions.
+     */
+    private suspend fun installJsSources(
+        graph: TransferGraph,
+        wanted: List<TransferMangaSource>,
+        skipped: MutableList<String>,
+    ): Pair<Int, List<TransferMangaSource>> {
+        if (wanted.isEmpty()) return 0 to emptyList()
+        val js = graph.transferJsExtensions
+        val have = jsInstalled(js).values.flatMap { it.sources.map { source -> source.id } }.toSet()
+        val missing = wanted.filterNot { it.id in have }
+        if (missing.isEmpty()) return wanted.size to emptyList()
+        runCatching { js.refresh() }
+        val index = js.available.value
+        var count = wanted.size - missing.size
+        val rest = mutableListOf<TransferMangaSource>()
+        val done = mutableSetOf<String>()
+        missing.forEach { source ->
+            val info = index.firstOrNull { info -> info.sources.any { it.id.toLongOrNull() == source.id } }
+            when {
+                info == null -> rest += source
+                info.pkg in done -> count++
+                else -> runCatching { js.install(info) }
+                    .onSuccess {
+                        done += info.pkg
+                        count++
+                    }
+                    .onFailure { skipped += source.name }
+            }
+        }
+        return count to rest
+    }
+
     private const val INSTALL_TIMEOUT_MS = 5 * 60_000L
     private const val AVAILABLE_TIMEOUT_MS = 20_000L
 }
+
+/** The installed JavaScript extensions, once they've loaded (empty if they don't within 10 s). */
+internal suspend fun jsInstalled(js: JsExtensionManager) =
+    withTimeoutOrNull(10_000L) { js.installed.filterNotNull().first() }.orEmpty()
 
 /** A media source's settings file, as `SharedPreferencesMediaSettingsStore` keeps it (secrets Keystore-encrypted). */
 internal object MediaSettingsFiles {

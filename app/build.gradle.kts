@@ -62,8 +62,8 @@ android {
     defaultConfig {
         applicationId = if (shioriSocial) "app.mihon.friends" else "app.shiori"
 
-        versionCode = 63
-        versionName = "0.22.3"
+        versionCode = 64
+        versionName = "0.22.4"
 
         buildConfigField("boolean", "TELEMETRY_INCLUDED", "${Config.includeTelemetry}")
         buildConfigField("boolean", "UPDATER_ENABLED", "${Config.enableUpdater}")
@@ -274,6 +274,7 @@ dependencies {
     implementation(projects.data)
     implementation(projects.dataMedia)
     implementation(projects.domain)
+    implementation(projects.featureAccount)
     implementation(projects.presentationCore)
     implementation(projects.presentationWidget)
     implementation(projects.telemetry)

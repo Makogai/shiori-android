@@ -54,6 +54,7 @@ import eu.kanade.presentation.player.PlayerSystemControls
 import eu.kanade.presentation.player.PlayerWindow
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
+import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.util.view.setComposeContent
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -276,6 +277,9 @@ class PlayerActivity : BaseActivity() {
                     onBack = ::onPlayerBack,
                     onToggleFullscreen = ::toggleFullscreen,
                     onEnterPip = if (pipSupported) ::enterPip else null,
+                    onOpenTitle = PlaybackSessionHolder.get(sessionKey)?.titlePage?.let { page ->
+                        { openTitlePage(page) }
+                    },
                 )
             }
         }
@@ -518,6 +522,20 @@ class PlayerActivity : BaseActivity() {
             PlaybackSessionHolder.remove(sessionKey)
         }
         super.onDestroy()
+    }
+
+    /** Leaves the player for the title's page in the main screen. */
+    private fun openTitlePage(page: PlayerTitlePage) {
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .setAction(MainActivity.INTENT_OPEN_MEDIA)
+                .putExtra(MainActivity.INTENT_MEDIA_SOURCE, page.sourceId)
+                .putExtra(MainActivity.INTENT_MEDIA_URL, page.url)
+                .putExtra(MainActivity.INTENT_MEDIA_TITLE, page.title)
+                .putExtra(MainActivity.INTENT_MEDIA_COVER, page.cover)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        )
+        finish()
     }
 
     companion object {

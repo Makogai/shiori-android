@@ -56,6 +56,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
+import mihon.app.di.appGraph
+import mihon.feature.account.RecommendDialog
+import mihon.feature.account.rememberCanRecommend
 import mihon.feature.details.MangaExtrasSection
 import mihon.feature.friends.ui.SuggestToFriendSheet
 import mihon.feature.friends.ui.SuggestToFriendViewModel
@@ -101,6 +104,8 @@ class MangaScreen(
         val suggestViewModel = metroViewModel<SuggestToFriendViewModel>()
         val canSuggest by suggestViewModel.canSuggest.collectAsStateWithLifecycle()
         var showSuggestSheet by remember { mutableStateOf(false) }
+        val canRecommend = rememberCanRecommend()
+        var showRecommend by remember { mutableStateOf(false) }
 
         LaunchedEffect(successState.manga, viewModel.source) {
             if (isHttpSource) {
@@ -171,6 +176,7 @@ class MangaScreen(
                 navigator.push(MigrationConfigScreen(successState.manga.id))
             }.takeIf { successState.manga.favorite },
             onSuggestClicked = { showSuggestSheet = true }.takeIf { canSuggest && !successState.source.isLocal() },
+            onRecommendClicked = { showRecommend = true }.takeIf { canRecommend && !successState.source.isLocal() },
             onEditNotesClicked = { navigator.push(MangaNotesScreen(manga = successState.manga)) },
             onMultiBookmarkClicked = viewModel::bookmarkChapters,
             onMultiMarkAsReadClicked = { chapters, read ->
@@ -327,6 +333,23 @@ class MangaScreen(
                 manga = successState.manga,
                 source = successState.source,
                 onDismissRequest = { showSuggestSheet = false },
+            )
+        }
+
+        if (showRecommend) {
+            val manga = successState.manga
+            RecommendDialog(
+                kind = "manga",
+                item = {
+                    context.appGraph.yorinAccount.mangaItem(
+                        manga.id,
+                        manga.source,
+                        manga.url,
+                        manga.title,
+                        manga.thumbnailUrl,
+                    )
+                },
+                onDismiss = { showRecommend = false },
             )
         }
 

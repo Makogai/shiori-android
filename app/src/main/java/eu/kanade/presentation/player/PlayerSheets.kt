@@ -255,6 +255,30 @@ private fun <T> Segments(options: List<Pair<T, String>>, selected: T, onSelect: 
 }
 
 private val SpeedPresets = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+private const val MIN_RATE = 0.25f
+private const val MAX_RATE = 3f
+
+/** One 0.1 step from [rate], on the 0.1 grid (1.25 goes to 1.3 or 1.2). */
+internal fun stepRate(rate: Float, direction: Int): Float {
+    val tenths = rate * 10
+    val next = if (direction > 0) kotlin.math.floor(tenths + 1e-3f) + 1 else kotlin.math.ceil(tenths - 1e-3f) - 1
+    return (next / 10f).coerceIn(MIN_RATE, MAX_RATE)
+}
+
+@Composable
+private fun SpeedStep(label: String, enabled: Boolean, onClick: () -> Unit) {
+    Text(
+        text = label,
+        fontSize = 17.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = Color.White.copy(alpha = if (enabled) 1f else 0.35f),
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color.White.copy(alpha = 0.12f))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+    )
+}
 
 /** iOS `PlayerSpeedPanel`: the rate large, preset capsules, a fine slider and the long-press hint. */
 private fun LazyListScope.speedItems(state: PlayerState, actions: PlayerSheetActions) {
@@ -264,7 +288,15 @@ private fun LazyListScope.speedItems(state: PlayerState, actions: PlayerSheetAct
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text("${formatRate(state.rate)}×", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            // ±0.1 steps; on TV these are what the remote reaches first.
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SpeedStep("−0.1", enabled = state.rate > MIN_RATE) { actions.setRate(stepRate(state.rate, -1)) }
+                Text("${formatRate(state.rate)}×", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                SpeedStep("+0.1", enabled = state.rate < MAX_RATE) { actions.setRate(stepRate(state.rate, 1)) }
+            }
             androidx.compose.foundation.layout.FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -290,7 +322,7 @@ private fun LazyListScope.speedItems(state: PlayerState, actions: PlayerSheetAct
             Slider(
                 value = state.rate,
                 onValueChange = { actions.setRate((it * 20).roundToInt() / 20f) },
-                valueRange = 0.25f..3f,
+                valueRange = MIN_RATE..MAX_RATE,
                 colors = glassSlider(),
             )
             Text(

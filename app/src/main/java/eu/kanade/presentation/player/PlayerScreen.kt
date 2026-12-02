@@ -39,6 +39,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -62,6 +63,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -81,6 +83,7 @@ import eu.kanade.tachiyomi.ui.player.PlayerPreferences
 import eu.kanade.tachiyomi.ui.player.PlayerViewModel
 import eu.kanade.tachiyomi.ui.player.SubtitleStyle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import mihon.feature.media.core.StreamKind
 import mihon.feature.titles.displayTitle
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -90,6 +93,8 @@ import mihon.icons.materialsymbols.rounded.Speed
 import mihon.icons.materialsymbols.rounded.Storage
 import mihon.icons.materialsymbols.rounded.Subtitles
 import mihon.icons.materialsymbols.rounded.Tune
+import mihon.icons.materialsymbols.roundedfilled.Pause
+import mihon.icons.materialsymbols.roundedfilled.PlayArrow
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.LocalIsTv
@@ -128,6 +133,7 @@ fun PlayerScreen(
     onBack: () -> Unit,
     onToggleFullscreen: () -> Unit,
     onEnterPip: (() -> Unit)?,
+    onOpenTitle: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsState()
     var sheet by remember { mutableStateOf<PlayerSheet?>(null) }
@@ -186,6 +192,7 @@ fun PlayerScreen(
                                 onToggleFullscreen,
                                 onEnterPip,
                                 sheetOpen = sheet != null,
+                                onOpenTitle = onOpenTitle,
                             ) { sheet = it }
                         }
                         AnimatedVisibility(
@@ -213,6 +220,7 @@ fun PlayerScreen(
                         onToggleFullscreen,
                         onEnterPip,
                         sheetOpen = sheet != null,
+                        onOpenTitle = onOpenTitle,
                     ) { sheet = it }
                     SidePanel(visible = sheet != null, onDismiss = { sheet = null }) {
                         sheet?.let { PlayerSheetContent(it, state, preferences, actions) }
@@ -330,6 +338,7 @@ private fun VideoArea(
     onToggleFullscreen: () -> Unit,
     onEnterPip: (() -> Unit)?,
     sheetOpen: Boolean = false,
+    onOpenTitle: (() -> Unit)? = null,
     onSheet: (PlayerSheet) -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
@@ -348,9 +357,13 @@ private fun VideoArea(
     val fullscreen = mode != VideoMode.PORTRAIT
     val isTv = LocalIsTv.current
     val keyFocus = remember { FocusRequester() }
+    // OK with only the video showing: a Play or Pause badge pops in the middle and fades.
+    var flash by remember { mutableIntStateOf(0) }
+    var flashPlaying by remember { mutableStateOf(false) }
     val playFocus = remember { FocusRequester() }
 
-    val keepVisible = !state.isPlaying || scrubbing || state.phase == PlayerPhase.FAILED
+    // On TV a sheet keeps the controls up, so Back from it lands on the button that opened it.
+    val keepVisible = !state.isPlaying || scrubbing || state.phase == PlayerPhase.FAILED || (isTv && sheetOpen)
     LaunchedEffect(controlsVisible, keepVisible, interaction) {
         if (controlsVisible && !keepVisible) {
             delay(AUTO_HIDE_MS)
@@ -388,8 +401,11 @@ private fun VideoArea(
                         viewModel.seekBy(if (event.key == Key.DirectionLeft) -TV_SEEK_MS else TV_SEEK_MS)
                     }
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                        // OK brings the controls up, on Play/Pause: a second OK pauses.
-                        controlsVisible = true
+                        // With only the video showing, OK plays and pauses; Up or Down brings the controls.
+                        if (controlsVisible) return@onKeyEvent false
+                        flashPlaying = !viewModel.state.value.isPlaying
+                        flash++
+                        viewModel.togglePlay()
                     }
                     Key.DirectionUp, Key.DirectionDown -> {
                         if (controlsVisible) return@onKeyEvent false
@@ -421,8 +437,11 @@ private fun VideoArea(
         BackHandler(enabled = isTv && showChrome && !sheetOpen) { controlsVisible = false }
         if (isTv && !minimal) {
             LaunchedEffect(showChrome) {
-                withFrameNanos {}
-                if (showChrome) playFocus.requestFocus() else keyFocus.requestFocus()
+                // The controls fade in over a few frames: keep asking until Play/Pause has focus.
+                repeat(3) {
+                    withFrameNanos {}
+                    runCatching { if (showChrome) playFocus.requestFocus() else keyFocus.requestFocus() }
+                }
             }
         }
         val subtitleInset = when {
@@ -476,6 +495,7 @@ private fun VideoArea(
             }
             gestures.scrubTarget?.let { ScrubBubble(it, gestures.scrubDelta, state.episode?.still ?: state.artworkUrl) }
         }
+        if (isTv) PlayPauseFlash(flash, flashPlaying, Modifier.align(Alignment.Center))
         if (state.boosting) BoostBadge(Modifier.align(Alignment.TopCenter).padding(top = 24.dp))
 
         val cutout = if (fullscreen) Modifier.windowInsetsPadding(WindowInsets.displayCutout) else Modifier
@@ -500,6 +520,9 @@ private fun VideoArea(
                         viewModel.next()
                     },
                     onSheet = openSheet,
+                    sheetOpen = sheetOpen,
+                    onOpenTitle = onOpenTitle,
+                    onHide = { controlsVisible = false },
                     onInteract = ::bump,
                     onScrubbing = { scrubbing = it },
                 )
@@ -897,5 +920,40 @@ fun KindPicker(kinds: List<StreamKind>, selected: StreamKind?, onSelect: (Stream
                     .padding(vertical = 7.dp),
             )
         }
+    }
+}
+
+/** The TV's answer to OK while only the video shows: a round Play or Pause badge that grows and fades. */
+@Composable
+private fun PlayPauseFlash(tick: Int, playing: Boolean, modifier: Modifier = Modifier) {
+    val alpha = remember { androidx.compose.animation.core.Animatable(0f) }
+    val scale = remember { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(tick) {
+        if (tick == 0) return@LaunchedEffect
+        alpha.snapTo(1f)
+        scale.snapTo(0.8f)
+        launch { scale.animateTo(1.25f, androidx.compose.animation.core.tween(650)) }
+        delay(250)
+        alpha.animateTo(0f, androidx.compose.animation.core.tween(400))
+    }
+    if (alpha.value == 0f) return
+    Box(
+        modifier
+            .graphicsLayer {
+                this.alpha = alpha.value
+                scaleX = scale.value
+                scaleY = scale.value
+            }
+            .size(96.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.55f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            if (playing) MaterialSymbols.RoundedFilled.PlayArrow else MaterialSymbols.RoundedFilled.Pause,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(52.dp),
+        )
     }
 }

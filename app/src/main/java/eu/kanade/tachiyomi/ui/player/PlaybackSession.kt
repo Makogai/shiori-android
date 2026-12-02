@@ -69,6 +69,8 @@ class PlaybackSession(
     val onSubtitleChosen: (String) -> Unit = {},
     val onAudioChosen: (String) -> Unit = {},
     val malId: Int? = null,
+    /** The title's page, for the TV player's "Title page" button. */
+    val titlePage: PlayerTitlePage? = null,
     /** For OpenSubtitles. */
     val imdbId: String? = null,
     val rememberedSubtitle: String? = null,
@@ -129,3 +131,6 @@ object PlaybackSessionHolder {
         key?.let { sessions.remove(it) }
     }
 }
+
+/** Where the player's "Title page" button goes: the media page of this source and URL. */
+data class PlayerTitlePage(val sourceId: Long, val url: String, val title: String?, val cover: String?)
