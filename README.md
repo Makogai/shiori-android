@@ -1,86 +1,53 @@
 <div align="center">
 
-<a href="https://mihon.app">
-    <img src="./.github/assets/logo.png" alt="Mihon logo" title="Mihon logo" width="80"/>
-</a>
+<img src=".github/assets/banner.png" alt="Yorin 夜輪" width="100%">
 
-# Mihon [App](#)
+<a href="https://github.com/yorinapp/yorin-android/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/yorinapp/yorin-android?label=Android&logo=android&logoColor=white&color=3DDC84&style=for-the-badge&labelColor=0F1030"></a> <a href="https://github.com/yorinapp/yorin-android/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/yorinapp/yorin-android/total?label=downloads&logo=github&color=FFC27A&style=for-the-badge&labelColor=0F1030"></a> <a href="#install"><img alt="Android 8.0+" src="https://img.shields.io/badge/Android-8.0%2B-F3EAD3?style=for-the-badge&labelColor=0F1030"></a>
 
-### Full-featured reader
-Discover and read manga, webtoons, comics, and more – easier than ever on your Android device.
+**Manga, manhwa, anime, movies and TV in one free app.**
+iPhone · iPad · Android · Android TV · Mac · Windows · Linux
 
-[![Discord server](https://img.shields.io/discord/1195734228319617024.svg?label=&labelColor=6A7EC2&color=7389D8&logo=discord&logoColor=FFFFFF)](https://discord.gg/mihon)
-[![GitHub downloads](https://img.shields.io/github/downloads/mihonapp/mihon/total?label=downloads&labelColor=27303D&color=0D1117&logo=github&logoColor=FFFFFF&style=flat)](https://mihon.app/download)
-
-[![CI](https://img.shields.io/github/actions/workflow/status/mihonapp/mihon/build.yml?labelColor=27303D)](https://github.com/mihonapp/mihon/actions/workflows/build_push.yml)
-[![License: Apache-2.0](https://img.shields.io/github/license/mihonapp/mihon?labelColor=27303D&color=0877d2)](/LICENSE)
-[![Translation status](https://img.shields.io/weblate/progress/mihon?labelColor=27303D&color=946300)](https://hosted.weblate.org/engage/mihon/)
-
-## Download
-
-[![Mihon Stable](https://img.shields.io/github/release/mihonapp/mihon.svg?maxAge=3600&label=Stable&labelColor=06599d&color=043b69)](https://mihon.app/download)
-[![Mihon Beta](https://img.shields.io/github/v/release/mihonapp/mihon-preview.svg?maxAge=3600&label=Beta&labelColor=2c2c47&color=1c1c39)](https://mihon.app/download)
-
-*Requires Android 8.0 or higher.*
-
-## Features
-
-<div align="left">
-
-* Local reading of content.
-* A configurable reader with multiple viewers, reading directions and other settings.
-* Tracker support: [MangaBaka](https://mangabaka.org), [MyAnimeList](https://myanimelist.net/), [AniList](https://anilist.co/), [Kitsu](https://kitsu.app/), [MangaUpdates](https://mangaupdates.com), [Shikimori](https://shikimori.one), [Bangumi](https://bgm.tv/), and [Hikka](https://hikka.io/) support.
-* Categories to organize your library.
-* Light and dark themes.
-* Schedule updating your library for new chapters.
-* Create backups locally to read offline or to your desired cloud service.
-* Plus much more...
+<a href="https://discord.gg/T8rUAeHfu2"><img alt="Discord" src="https://img.shields.io/discord/1577816190506504325?label=Discord&logo=discord&logoColor=white&color=5865F2&style=for-the-badge&labelColor=0F1030"></a>
+<a href="https://yorin.app"><img alt="Website" src="https://img.shields.io/badge/yorin.app-FFC27A?logo=googlechrome&logoColor=0F1030&style=for-the-badge&labelColor=0F1030"></a>
+<a href="https://github.com/yorinapp/yorin/blob/main/LICENSE"><img alt="Licence" src="https://img.shields.io/badge/licence-Apache%202.0-F3EAD3?style=for-the-badge&labelColor=0F1030"></a>
 
 </div>
 
-## Contributing
+# Yorin for Android and Android TV
 
-[Code of conduct](./CODE_OF_CONDUCT.md) · [Contributing guide](./CONTRIBUTING.md)
+This repository hosts the **release APKs**. The source code lives in [yorinapp/yorin](https://github.com/yorinapp/yorin) under `apps/android`.
 
-Pull requests are welcome. For major changes, please open an issue first to discuss what you would like to change.
+## Install
 
-Before reporting a new issue, take a look at the [FAQ](https://mihon.app/docs/faq/general), the [changelog](https://mihon.app/changelogs/) and the already opened [issues](https://github.com/mihonapp/mihon/issues); if you got any questions, join our [Discord server](https://discord.gg/mihon).
+1. Open the [latest release](https://github.com/yorinapp/yorin-android/releases/latest) on your phone or TV.
+2. Download the APK for your device:
 
+   | File | For |
+   | --- | --- |
+   | `Shiori-arm64.apk` | Almost every phone and newer TVs (64-bit) |
+   | `Shiori-armeabi-v7a.apk` | Older phones and most Android TVs (32-bit) |
 
-### Repositories
+3. Open it and allow installing from your browser if Android asks.
 
-[![mihonapp/website - GitHub](https://github-stats-extended.vercel.app/api/pin/?username=mihonapp&repo=website&bg_color=161B22&text_color=c9d1d9&title_color=0877d2&icon_color=0877d2&border_radius=8&hide_border=true&description_lines_count=2)](https://github.com/mihonapp/website/)
-[![mihonapp/bitmap.kt - GitHub](https://github-stats-extended.vercel.app/api/pin/?username=mihonapp&repo=bitmap.kt&bg_color=161B22&text_color=c9d1d9&title_color=0877d2&icon_color=0877d2&border_radius=8&hide_border=true&description_lines_count=2)](https://github.com/mihonapp/bitmap.kt/)
+Yorin checks this repository for updates by itself, and installs over itself when a new version is out.
 
-### Credits
+**Android TV:** install with *Downloader* or *Send files to TV*. Yorin TV has its own remote-friendly layout.
 
-Thank you to all the people who have contributed!
+## What you get
 
-<a href="https://github.com/mihonapp/mihon/graphs/contributors">
-    <img src="https://contrib.rocks/image?repo=mihonapp/mihon" alt="Mihon app contributors" title="Mihon app contributors" width="800"/>
-</a>
+- Manga, manhwa and webtoons with a fast reader, downloads and trackers
+- Anime, movies and TV with a full player, subtitles and progress sync
+- A big-screen layout for Android TV
+- Optional Yorin account: back up your library and sync progress across phone, TV, iPhone and desktop
+- Import a backup from Mihon, Tachiyomi or Aniyomi
 
-### Disclaimer
+## Links
 
-The developer(s) of this application does not have any affiliation with the content providers available, and this application hosts zero content.
+- **Code, issues and contributing:** [yorinapp/yorin](https://github.com/yorinapp/yorin)
+- **Other platforms:** [iPhone and iPad](https://github.com/yorinapp/yorin-ios) · [Android and Android TV](https://github.com/yorinapp/yorin-android) · [Mac, Windows and Linux](https://github.com/yorinapp/yorin-desktop)
+- **Help and community:** [Discord](https://discord.gg/T8rUAeHfu2)
+- **Website:** [yorin.app](https://yorin.app)
 
-### License
+Yorin ships with no sources. You add extension repositories yourself; please don't ask for or share them in our issues or Discord.
 
-<pre>
-Copyright © 2015 Javier Tomás
-Copyright © 2024 Mihon Open Source Project
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-</pre>
-
-</div>
+Licensed under [Apache-2.0](https://github.com/yorinapp/yorin/blob/main/LICENSE). The Android app is based on [Mihon](https://github.com/mihonapp/mihon).
