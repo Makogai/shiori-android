@@ -24,8 +24,8 @@ This repository hosts the **release APKs**. The source code lives in [yorinapp/y
 
    | File | For |
    | --- | --- |
-   | `Shiori-arm64.apk` | Almost every phone and newer TVs (64-bit) |
-   | `Shiori-armeabi-v7a.apk` | Older phones and most Android TVs (32-bit) |
+   | `Yorin-arm64.apk` | Almost every phone and newer TVs (64-bit) |
+   | `Yorin-armeabi-v7a.apk` | Older phones and most Android TVs (32-bit) |
 
 3. Open it and allow installing from your browser if Android asks.
 
