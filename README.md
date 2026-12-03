@@ -15,7 +15,7 @@ iPhone · iPad · Android · Android TV · Mac · Windows · Linux
 
 # Yorin for Android and Android TV
 
-This repository hosts the **release APKs**. The source code lives in [yorinapp/yorin](https://github.com/yorinapp/yorin) under `apps/android`.
+This repository hosts the **release APKs** only. The source code lives in [yorinapp/yorin](https://github.com/yorinapp/yorin) under `apps/android`; issues and pull requests go there too.
 
 ## Install
 
